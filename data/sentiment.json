@@ -1,0 +1,18 @@
+{
+  "status": "pending",
+  "updated_at": null,
+  "method_version": "pilot-0.1",
+  "source": "X (Twitter) 공개 댓글 · 리테일 다수 심리 3분류 라벨링",
+  "note": "비루(@bilu6) 협업으로 최근 2주치 300건 파일럿 수집·라벨링 중. 실제 값이 들어오면 status를 live로 바꾸고 series에 날짜별 행을 채우면 대시보드가 자동으로 실데이터로 전환됩니다.",
+  "fields": {
+    "date": "YYYY-MM-DD (필수)",
+    "composite": "종합 0~100 (미장·국장·크립토 표본수 가중 평균)",
+    "us": "미장 0~100 ($SPY $QQQ $TQQQ $SQQQ $QLD $VIX $SOXL $SOXS)",
+    "kr": "국장 0~100 (SK하이닉스 · 삼성전자)",
+    "btc": "크립토 0~100 ($BTC)",
+    "sample_count": "그날 라벨링한 댓글 수",
+    "volume_flag": "댓글량 급증일 여부 (지수에는 미반영, 툴팁 표시)",
+    "note": "선택 메모"
+  },
+  "series": []
+}

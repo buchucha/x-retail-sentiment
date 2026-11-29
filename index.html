@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>X 리테일 센티먼트 · QQQ/SPY/KOSPI/BTC</title>
+<meta name="description" content="X(트위터) 리테일 투자자 댓글 심리를 0~100 지수로 만들어 QQQ·SPY·KOSPI·BTC 가격과 겹쳐 보는 무료 대시보드." />
+<meta name="color-scheme" content="dark light" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f0b429'/%3E%3Cpath d='M8 21 L13 13 L18 18 L24 9' stroke='%23111' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="assets/styles.css" />
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 17 L9 9 L14 14 L21 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <div class="brand-text">
+        <h1>X 리테일 센티먼트</h1>
+        <p>X 댓글 심리 × QQQ · SPY · KOSPI · BTC</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="dataStatusPill" class="pill pill-pending">센티먼트 수집 중</span>
+      <button id="themeBtn" class="icon-btn" type="button" aria-label="다크/라이트 전환" title="다크/라이트 전환">
+        <svg class="ico-sun" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <svg class="ico-moon" viewBox="0 0 24 24" width="18" height="18"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner banner-pending" role="status">
+    <div class="banner-icon" aria-hidden="true">!</div>
+    <div class="banner-body">
+      <strong id="bannerTitle">센티먼트 지수는 아직 실제 데이터가 아닙니다</strong>
+      <p id="bannerText">비루(<span class="mono">@bilu6</span>) 협업으로 최근 2주치 300건 파일럿을 수집·라벨링하는 중입니다. 지금 이 화면의 가격 차트는 실데이터이고, 센티먼트 영역은 <b>대기 상태</b>입니다.</p>
+    </div>
+    <button id="exampleBtn" class="ghost-btn" type="button">예시 데이터로 미리보기</button>
+  </div>
+
+  <section class="gauges" aria-label="센티먼트 게이지 4종">
+    <article class="gauge-card" data-gauge="composite" style="--accent:#f0b429">
+      <header><span class="dot"></span><h2>종합</h2><span class="tag" id="tag-composite">대기</span></header>
+      <div class="gauge-wrap">
+        <svg class="gauge" viewBox="0 0 120 72" aria-hidden="true">
+          <path class="g-track" d="M10 62 A50 50 0 0 1 110 62" />
+          <path class="g-fear" d="M10 62 A50 50 0 0 1 110 62" />
+          <path class="g-greed" d="M10 62 A50 50 0 0 1 110 62" />
+          <line class="g-needle" x1="60" y1="62" x2="60" y2="18" />
+          <circle class="g-hub" cx="60" cy="62" r="3.4" />
+        </svg>
+        <div class="gauge-value"><span id="val-composite">—</span></div>
+      </div>
+      <div class="gauge-meta"><span id="state-composite">수집 대기</span><span id="n-composite">표본 —</span></div>
+      <p class="gauge-sub">미장 · 국장 · 크립토 표본수 가중</p>
+    </article>
+
+    <article class="gauge-card" data-gauge="us" style="--accent:#4c9aff">
+      <header><span class="dot"></span><h2>미장</h2><span class="tag" id="tag-us">대기</span></header>
+      <div class="gauge-wrap">
+        <svg class="gauge" viewBox="0 0 120 72" aria-hidden="true">
+          <path class="g-track" d="M10 62 A50 50 0 0 1 110 62" />
+          <path class="g-fear" d="M10 62 A50 50 0 0 1 110 62" />
+          <path class="g-greed" d="M10 62 A50 50 0 0 1 110 62" />
+          <line class="g-needle" x1="60" y1="62" x2="60" y2="18" />
+          <circle class="g-hub" cx="60" cy="62" r="3.4" />
+        </svg>
+        <div class="gauge-value"><span id="val-us">—</span></div>
+      </div>
+      <div class="gauge-meta"><span id="state-us">수집 대기</span><span id="n-us">표본 —</span></div>
+      <p class="gauge-sub mono">$SPY $QQQ $TQQQ $SQQQ $QLD $VIX $SOXL $SOXS</p>
+    </article>
+
+    <article class="gauge-card" data-gauge="kr" style="--accent:#e8626d">
+      <header><span class="dot"></span><h2>국장</h2><span class="tag" id="tag-kr">대기</span></header>
+      <div class="gauge-wrap">
+        <svg class="gauge" viewBox="0 0 120 72" aria-hidden="true">
+          <path class="g-track" d="M10 62 A50 50 0 0 1 110 62" />
+          <path class="g-fear" d="M10 62 A50 50 0 0 1 110 62" />
+          <path class="g-greed" d="M10 62 A50 50 0 0 1 110 62" />
+          <line class="g-needle" x1="60" y1="62" x2="60" y2="18" />
+          <circle class="g-hub" cx="60" cy="62" r="3.4" />
+        </svg>
+        <div class="gauge-value"><span id="val-kr">—</span></div>
+      </div>
+      <div class="gauge-meta"><span id="state-kr">수집 대기</span><span id="n-kr">표본 —</span></div>
+      <p class="gauge-sub">SK하이닉스 · 삼성전자</p>
+    </article>
+
+    <article class="gauge-card" data-gauge="btc" style="--accent:#f7931a">
+      <header><span class="dot"></span><h2>크립토</h2><span class="tag" id="tag-btc">대기</span></header>
+      <div class="gauge-wrap">
+        <svg class="gauge" viewBox="0 0 120 72" aria-hidden="true">
+          <path class="g-track" d="M10 62 A50 50 0 0 1 110 62" />
+          <path class="g-fear" d="M10 62 A50 50 0 0 1 110 62" />
+          <path class="g-greed" d="M10 62 A50 50 0 0 1 110 62" />
+          <line class="g-needle" x1="60" y1="62" x2="60" y2="18" />
+          <circle class="g-hub" cx="60" cy="62" r="3.4" />
+        </svg>
+        <div class="gauge-value"><span id="val-btc">—</span></div>
+      </div>
+      <div class="gauge-meta"><span id="state-btc">수집 대기</span><span id="n-btc">표본 —</span></div>
+      <p class="gauge-sub mono">$BTC</p>
+    </article>
+  </section>
+
+  <section class="panel chart-panel" aria-label="가격 × 센티먼트 차트">
+    <div class="toolbar">
+      <div class="tb-group">
+        <span class="tb-label">기간</span>
+        <div class="seg" id="periodSeg" role="group" aria-label="기간">
+          <button type="button" data-period="14">2주</button>
+          <button type="button" data-period="30">1개월</button>
+          <button type="button" data-period="90" class="active">3개월</button>
+        </div>
+      </div>
+
+      <div class="tb-group">
+        <span class="tb-label">가격</span>
+        <div class="seg" id="priceModeSeg" role="group" aria-label="가격 표시 방식">
+          <button type="button" data-mode="pct" class="active">수익률 %</button>
+          <button type="button" data-mode="raw">원값</button>
+        </div>
+      </div>
+
+      <div class="tb-group tb-assets">
+        <span class="tb-label">자산</span>
+        <div class="chips" id="assetChips" role="group" aria-label="자산 선택"></div>
+      </div>
+
+      <div class="tb-group tb-right">
+        <span class="tb-label">기준선</span>
+        <label class="check"><input type="checkbox" id="bl2080" checked /><span>20/80</span></label>
+        <label class="check"><input type="checkbox" id="bl1090" /><span>10/90</span></label>
+      </div>
+    </div>
+
+    <div class="toolbar toolbar-2">
+      <div class="tb-group">
+        <span class="tb-label">센티먼트</span>
+        <div class="chips" id="gaugeChips" role="group" aria-label="센티먼트 게이지 선택"></div>
+      </div>
+      <div class="chart-legend" id="chartLegend"></div>
+    </div>
+
+    <div class="chart-stack" id="chartStack">
+      <div class="chart-block">
+        <div class="chart-head">
+          <span class="chart-title" id="priceTitle">가격 · 수익률 %</span>
+          <span class="chart-hint" id="priceHint">기간 시작 = 0%</span>
+        </div>
+        <div class="canvas-wrap"><canvas id="priceChart" role="img" aria-label="자산 가격 차트"></canvas></div>
+      </div>
+
+      <div class="chart-block chart-block-sent">
+        <div class="chart-head">
+          <span class="chart-title" id="sentTitle">센티먼트 지수 (0~100)</span>
+          <span class="chart-hint" id="sentHint">파일럿 수집 중</span>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="sentChart" role="img" aria-label="센티먼트 지수 차트"></canvas>
+          <div class="empty-overlay" id="sentEmpty">
+            <p class="empty-title">센티먼트 시계열이 아직 없어</p>
+            <p class="empty-desc">2주치 300건 파일럿 라벨링이 끝나면 <span class="mono">data/sentiment.json</span> 하나만 올리면 여기에 바로 그려집니다.</p>
+            <button class="ghost-btn" type="button" id="exampleBtn2">예시 데이터로 모양 미리보기</button>
+          </div>
+        </div>
+      </div>
+      <div class="crosshair-tip" id="tip" hidden></div>
+    </div>
+
+    <p class="chart-note" id="chartNote">가격 출처: Yahoo Finance 일별 종가 · 센티먼트: 파일럿 수집 대기</p>
+  </section>
+
+  <section class="grid-2">
+    <article class="panel">
+      <h3>데이터 상태</h3>
+      <dl class="kv">
+        <dt>가격 데이터</dt><dd id="priceStatus">불러오는 중…</dd>
+        <dt>센티먼트 데이터</dt><dd id="sentStatus">불러오는 중…</dd>
+        <dt>마지막 갱신</dt><dd id="refreshAt">—</dd>
+      </dl>
+      <div class="keys" id="keyTickers"></div>
+    </article>
+
+    <article class="panel">
+      <h3>산식 <span class="muted small">(파일럿 검증 후 확정)</span></h3>
+      <ol class="formula">
+        <li><b>표본</b> — 원글 계정 무관, 댓글 많은 인기글(<span class="mono">min_replies</span>·<span class="mono">min_faves</span>)에서 일반 리테일 댓글을 전수 수집. 봇·스팸·원글 작성자 제외, 계정당 1건.</li>
+        <li><b>분류</b> — 댓글별 긍정/중립/부정 3분류. 개인 비난과 시장 비관은 분리(<span class="mono">Off_Topic_Noise</span>).</li>
+        <li><b>원지수</b> — <span class="mono">50 + 50 × (긍정 − 부정) / (긍정 + 부정)</span> → 0~100.</li>
+        <li><b>정규화</b> — 롤링 90일 로버스트 z + 로지스틱. 파일럿에서는 원지수 그대로 표기.</li>
+        <li><b>댓글량</b> — 지수에 더하지 않고 <span class="mono">volume_flag</span>로만 병기(공포 10점 + 댓글 폭증이 44점으로 뭉개지는 것 방지).</li>
+        <li><b>종합</b> — 미장·국장·크립토의 표본수 가중 평균.</li>
+      </ol>
+    </article>
+  </section>
+
+  <section class="panel">
+    <h3>지수 갱신 방법</h3>
+    <div class="update-grid">
+      <div>
+        <h4>1. 센티먼트 (하루 1줄)</h4>
+        <p><span class="mono">data/sentiment.json</span> 의 <span class="mono">series</span> 배열에 날짜별 행을 추가하면 새로고침만으로 반영됩니다. 코드 수정은 필요 없습니다.</p>
+      </div>
+      <div>
+        <h4>2. 가격 (원하면 수동 갱신)</h4>
+        <p><span class="mono">python3 scripts/fetch_prices.py</span> 실행 후 <span class="mono">data/prices.json</span> 커밋. (또는 GitHub Actions로 매일 자동 갱신)</p>
+      </div>
+    </div>
+    <details class="schema">
+      <summary>sentiment.json 스키마 보기</summary>
+<pre>{
+  "status": "live",
+  "updated_at": "2026-12-01T08:00:00+09:00",
+  "series": [
+    {
+      "date": "2026-11-30",
+      "composite": 42.5,
+      "us": 38.0,
+      "kr": 47.2,
+      "btc": 55.1,
+      "sample_count": 24,
+      "volume_flag": false,
+      "note": ""
+    }
+  ]
+}</pre>
+      <p class="muted small">필수 키: <span class="mono">date</span>. 나머지는 없으면 <span class="mono">null</span>로 그려지고, <span class="mono">volume_flag</span>는 툴팁에만 표시됩니다. 최상위가 배열이어도 그대로 읽습니다.</p>
+    </details>
+  </section>
+
+  <footer class="foot">
+    <p>가격: Yahoo Finance 일별 종가 (지연 데이터) · 센티먼트: X 공개 댓글 라벨링 · 투자 판단의 근거로 단독 사용하지 마세요.</p>
+    <p class="muted" id="footVersion">v1.0</p>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
