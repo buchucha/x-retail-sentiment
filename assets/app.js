@@ -233,10 +233,19 @@
       const w = new Date(parseDay(d)).getUTCDay();
       return w !== 0 && w !== 6;
     };
+    // 주식시장(QQQ·SPY·KOSPI)이 실제로 거래한 날 — 연츄 첫 평일이 휴장(1/1 등)이면 다음 거래일을 쓴다
+    const equityDates = new Set();
+    if (PRICES) {
+      for (const k of ['QQQ', 'SPY', 'KOSPI']) {
+        const s = PRICES.series && PRICES.series[k];
+        if (s) (s.dates || []).forEach((d) => equityDates.add(d));
+      }
+    }
     for (const g of groups.values()) {
-      // 차트의 time = 그 주/월의 첫 거래일(평일 중 가운데). 1일·월요일이 주말이면 그 다음 평일을 쓴다.
-      // (BTC 처럼 주말에도 거래되는 종목 때문에 축이 토·일로 밀리는 것을 막는다)
-      const anchor = g.dates.find(isWeekday) || g.dates[0];
+      // 차트의 time = 그 주/월의 첫 거래일. BTC 주말 시세·휴장일 때문에 축이 밀리는 것을 막는다
+      const anchor = g.dates.find((d) => equityDates.has(d) && isWeekday(d))
+        || g.dates.find(isWeekday)
+        || g.dates[0];
       buckets.set(anchor, {
         key: g.key,
         from: g.dates[0],
