@@ -803,12 +803,12 @@
     return r && r[state.gauge] != null ? r[state.gauge] : null;
   }
 
-  // 툴팁 날짜 머리 — 날짜 옆에 요일을 함께, 주봉/월봉은 묶인 기간을 보여준다
+  // 툴팁 날짜 머리 — 날짜 옆에 요일을 함께. 주/월봉은 그 봉의 기준일(첫 평일)을 쓰고 주봉은 끝일까지 보여준다
   function tipHeader(key) {
     const bucket = BUCKETS.get(key);
     if (state.timeframe === 'D' || !bucket) return ymdWd(key);
-    if (state.timeframe === 'W') return `${ymdWd(bucket.from)} ~ ${mmdd(bucket.to)} (${wd(bucket.to)})`;
-    return ymdWd(bucket.from);
+    if (state.timeframe === 'W') return `${ymdWd(key)} ~ ${mmdd(bucket.to)} (${wd(bucket.to)})`;
+    return ymdWd(key);
   }
 
   function tipSub(key) {
