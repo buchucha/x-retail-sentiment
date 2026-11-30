@@ -6,6 +6,11 @@
  * 상단 = 자산 가격(단일 자산: 캔들스틱 / 복수 자산: 0% 기준 정규화 라인)
  * 하단 = 센티먼트 0~100 (Area + 기준선 20/80 · 10/90 + 공포/탐욕 구간 음영)
  * 두 차트의 타임스케일·십자선은 양방향으로 동기화한다.
+ *
+ * 주기(일봉/주봉/월봉): 일봉 원자료를 위에서 집계해 두 차트에 같은 버킷 축을 쓴다.
+ *   주봉 = ISO 주(월~일) 묶음, time = 그 주의 첫 거래일 / 월봉 = 달력월 묶음, time = 그 달의 첫 거래일
+ *   open = 첫날 시가, high = 기간 최고, low = 기간 최저, close = 마지막날 종가, volume = 합계
+ *   센티먼트는 같은 버킷의 일별 값을 표본수(sample_count, 게이지별 *_n) 가중 평균한다.
  */
 (() => {
   'use strict';
@@ -30,8 +35,15 @@
     { key: 'btc',       label: '크립토', color: '#f7931a', tickers: '$BTC' },
   ];
 
+  const TFS = [          // 차트 주기(캔들 집계 단위)
+    { key: 'D', label: '일봉', bars: '일' },
+    { key: 'W', label: '주봉', bars: '주' },
+    { key: 'M', label: '월봉', bars: '월' },
+  ];
+
   const state = {
     period: 90,          // 14 | 30 | 90 | 'all'
+    timeframe: 'D',      // D | W | M  (기본 일봉)
     mode: 'raw',         // raw | pct
     assets: ['QQQ'],
     gauge: 'composite',
@@ -43,7 +55,10 @@
   let PRICES = null;
   let SENT = { rows: [], meta: {} };
   let EXAMPLE = [];
-  let AXIS = [];
+  let AXIS = [];               // 두 차트가 함께 쓰는 버킷 축(주기별 time 목록, 오름차순)
+  let BUCKETS = new Map();     // anchor(YYYY-MM-DD) → { key, from, to, dates[] }
+  let AGG = new Map();         // 자산 key → Map(anchor → 집계 OHLCV)
+  let SENTB = new Map();       // anchor → 집계된 센티먼트(게이지별 값·표본 합)
 
   let priceChart = null;
   let sentChart = null;
@@ -51,7 +66,7 @@
   let priceAnchor = null;    // 십자선 동기화용 기준 시리즈
   let sentSeries = null;     // 센티먼트 Area
   let sentLines = [];        // 기준선(price line) 핸들
-  let tipData = { candle: new Map(), lines: new Map() }; // time → 툴팁 값
+  let tipData = { candle: new Map(), lines: new Map(), days: new Map() }; // time → 툴팁 값
 
   const $ = (sel) => document.querySelector(sel);
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -59,6 +74,7 @@
 
   /* ───────────────────────── 날짜 유틸 ───────────────────────── */
   const DAY = 86400000;
+  const MAX_BAR_SPACING = 48;      // 한 봉의 최대 폭(px) — 봉 수가 적을 때 과도하게 늘어나지 않게
   const parseDay = (d) => Date.parse(d + 'T00:00:00Z');
   const addDays = (d, n) => new Date(parseDay(d) + n * DAY).toISOString().slice(0, 10);
   const mmdd = (d) => `${d.slice(5, 7)}.${d.slice(8, 10)}`;
@@ -112,6 +128,10 @@
         btc: num(r.btc ?? r.crypto),
         sample_count: num(r.sample_count ?? r.samples ?? r.count),
         volume_flag: Boolean(r.volume_flag ?? r.volume ?? false),
+        // 게이지별 표본수 — 주봉/월봉 가중 평균의 가중치(없으면 sample_count 로 대체)
+        us_n: num(r.us_n ?? r.us_samples),
+        kr_n: num(r.kr_n ?? r.kr_samples),
+        btc_n: num(r.btc_n ?? r.btc_samples),
         note: typeof r.note === 'string' ? r.note : '',
       });
     }
@@ -159,17 +179,154 @@
   const activeRows = () => (state.example ? EXAMPLE : SENT.rows);
   const hasReal = () => SENT.rows.length > 0;
 
-  /* ───────────────────────── 축 구성 ───────────────────────── */
+  /* ───────────────────────── 주기(일/주/월) 버킷 ───────────────────────── */
+  const tfInfo = () => TFS.find((t) => t.key === state.timeframe) || TFS[0];
+  const tfLabel = () => tfInfo().label;
+
+  // ISO 주(월요일 시작)의 월요일 — 주 버킷 식별자
+  function isoMonday(d) {
+    const t = parseDay(d);
+    const dow = (new Date(t).getUTCDay() + 6) % 7; // 월=0 … 일=6
+    return new Date(t - dow * DAY).toISOString().slice(0, 10);
+  }
+
+  // 어떤 날짜가 속한 버킷 식별자(일봉은 날짜 그대로)
+  function bucketKey(d) {
+    if (state.timeframe === 'W') return isoMonday(d);
+    if (state.timeframe === 'M') return d.slice(0, 8) + '01';
+    return d;
+  }
+
+  /* ───────────────────────── 축 구성 ─────────────────────────
+   * 기간 안의 모든 날짜(가격 전 종목 + 센티먼트)를 주기 버킷으로 묶고,
+   * 각 버킷의 time 은 그 버킷에서 가장 이른 거래일(YYYY-MM-DD)을 쓴다.
+   * 상단 캔들·하단 센티먼트가 같은 축(anchor)을 공유하므로 십자선·줌이 정확히 맞는다.
+   */
   function buildAxis() {
     const set = new Set();
     if (PRICES) for (const k in PRICES.series) (PRICES.series[k].dates || []).forEach((d) => set.add(d));
     activeRows().forEach((r) => set.add(r.date));
     const all = [...set].sort();
-    if (!all.length) return [];
-    if (state.period === 'all') return all;
-    const last = all[all.length - 1];
-    const cutoff = addDays(last, -(state.period - 1));
-    return all.filter((d) => d >= cutoff);
+    if (!all.length) return { axis: [], buckets: new Map(), bucketOf: new Map() };
+
+    let daily = all;
+    if (state.period !== 'all') {
+      const last = all[all.length - 1];
+      const cutoff = addDays(last, -(state.period - 1));
+      daily = all.filter((d) => d >= cutoff);
+    }
+
+    const groups = new Map();
+    for (const d of daily) {
+      const key = bucketKey(d);
+      let g = groups.get(key);
+      if (!g) { g = { key, dates: [] }; groups.set(key, g); }
+      g.dates.push(d);
+    }
+
+    const buckets = new Map();
+    const bucketOf = new Map();
+    for (const g of groups.values()) {
+      const anchor = g.dates[0];               // 그 주/월의 첫 거래일
+      buckets.set(anchor, {
+        key: g.key,
+        from: g.dates[0],
+        to: g.dates[g.dates.length - 1],
+        dates: g.dates,
+      });
+      g.dates.forEach((d) => bucketOf.set(d, anchor));
+    }
+
+    return { axis: [...buckets.keys()].sort(), buckets, bucketOf };
+  }
+
+  // 한 종목의 일봉을 현재 주기로 집계: open=첫날 시가, high/low=기간 최고/최저, close=마지막날 종가
+  function aggregateSeries(key) {
+    const out = new Map();
+    const s = PRICES && PRICES.series ? PRICES.series[key] : null;
+    if (!s) return out;
+    const idx = new Map((s.dates || []).map((d, i) => [d, i]));
+    for (const anchor of AXIS) {
+      const b = BUCKETS.get(anchor);
+      if (!b) continue;
+      let open = null, high = -Infinity, low = Infinity, close = null, volume = 0, n = 0;
+      let first = null, last = null;
+      for (const d of b.dates) {
+        const i = idx.get(d);
+        if (i === undefined) continue;
+        const c = s.close[i];
+        if (c == null) continue;
+        const o = s.open && s.open[i] != null ? s.open[i] : c;
+        const h = s.high && s.high[i] != null ? s.high[i] : c;
+        const l = s.low && s.low[i] != null ? s.low[i] : c;
+        if (!n) { open = o; first = d; }
+        if (h > high) high = h;
+        if (l < low) low = l;
+        close = c;
+        last = d;
+        volume += (s.volume && s.volume[i]) || 0;
+        n++;
+      }
+      if (!n) continue;
+      out.set(anchor, { open, high, low, close, volume, days: n, from: first, to: last });
+    }
+    return out;
+  }
+
+  // 센티먼트를 같은 버킷으로 집계 — 표본수 가중 평균(가중치 없으면 단순 평균)
+  function aggregateSentiment() {
+    const out = new Map();
+    const byDate = new Map(activeRows().map((r) => [r.date, r]));
+    const weightOf = (r, gk) => {
+      const own = gk === 'us' ? r.us_n : gk === 'kr' ? r.kr_n : gk === 'btc' ? r.btc_n : null;
+      const w = own != null && own > 0 ? own : r.sample_count;
+      return w != null && w > 0 ? w : 0;
+    };
+
+    for (const anchor of AXIS) {
+      const b = BUCKETS.get(anchor);
+      if (!b) continue;
+      const acc = {};
+      for (const g of GAUGES) acc[g.key] = { wsum: 0, wv: 0, plain: 0, n: 0 };
+      let samples = 0, days = 0, volumeFlag = false;
+
+      for (const d of b.dates) {
+        const r = byDate.get(d);
+        if (!r) continue;
+        days++;
+        if (r.sample_count != null) samples += r.sample_count;
+        if (r.volume_flag) volumeFlag = true;
+        for (const g of GAUGES) {
+          const v = r[g.key];
+          if (v == null) continue;
+          const a = acc[g.key];
+          const w = weightOf(r, g.key);
+          a.n++;
+          a.plain += v;
+          if (w) { a.wsum += w; a.wv += v * w; }
+        }
+      }
+
+      if (!days) continue;
+      const row = { date: anchor, from: b.from, to: b.to, days, sample_count: samples, volume_flag: volumeFlag };
+      for (const g of GAUGES) {
+        const a = acc[g.key];
+        row[g.key] = a.n ? (a.wsum > 0 ? a.wv / a.wsum : a.plain / a.n) : null;
+        row[`${g.key}_days`] = a.n;
+      }
+      out.set(anchor, row);
+    }
+    return out;
+  }
+
+  // 현재 주기·기간으로 두 차트가 쓸 데이터를 모두 준비
+  function prepareData() {
+    const built = buildAxis();
+    AXIS = built.axis;
+    BUCKETS = built.buckets;
+    AGG = new Map();
+    for (const key in (PRICES && PRICES.series) || {}) AGG.set(key, aggregateSeries(key));
+    SENTB = aggregateSentiment();
   }
 
   /* ───────────────────────── 게이지 ───────────────────────── */
@@ -321,7 +478,7 @@
     }
     const ohlc = keys.length && PRICES.series[keys[0]].high ? 'OHLCV' : '종가';
     $('#priceStatus').textContent = keys.length
-      ? `${keys.length}종 ${ymd(minD)} ~ ${ymd(maxD)} · ${bars}봉 · ${ohlc}`
+      ? `${keys.length}종 ${ymd(minD)} ~ ${ymd(maxD)} · 일봉 ${bars}봉 · ${ohlc} · ${tfLabel()} ${AXIS.length}봉 표시`
       : '가격 데이터 없음';
 
     if (hasReal()) {
@@ -416,6 +573,9 @@
     document.querySelectorAll('#priceModeSeg button').forEach((b) => {
       b.classList.toggle('active', b.dataset.mode === state.mode);
     });
+    document.querySelectorAll('#tfSeg button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tf === state.timeframe);
+    });
     $('#priceHint').textContent = state.mode === 'raw' ? '캔들 · 자산 1개' : '기간 시작 = 0%';
   }
 
@@ -424,69 +584,60 @@
   const selectedAssets = () => (state.mode === 'raw' ? state.assets.slice(0, 1) : state.assets);
 
   function seriesOf(key) {
-    const s = PRICES && PRICES.series ? PRICES.series[key] : null;
-    if (!s) return null;
-    const idx = new Map(s.dates.map((d, i) => [d, i]));
-    const base = (() => {
-      for (const d of AXIS) {
-        const i = idx.get(d);
-        const v = i == null ? null : s.close[i];
-        if (v != null) return v;
-      }
-      return null;
-    })();
-    return { s, idx, base };
+    const bars = AGG.get(key) || null;
+    if (!bars) return null;
+    // 기간 첫 봉의 종가를 0% 기준으로 쓴다(일봉/주봉/월봉 공통 규칙)
+    let base = null;
+    for (const d of AXIS) {
+      const b = bars.get(d);
+      if (b) { base = b.close; break; }
+    }
+    return { bars, base };
   }
 
-  // 캔들: { time, open, high, low, close } (없는 날은 whitespace)
+  // 캔들: { time, open, high, low, close } (해당 주/월에 그 종목 거래가 없으면 whitespace)
   function candleData(key) {
     const ref = seriesOf(key);
     if (!ref) return [];
-    const { s, idx, base } = ref;
+    const { bars, base } = ref;
     const norm = state.mode === 'pct' && base;
     const f = (v) => (norm ? (v / base - 1) * 100 : v);
     const out = [];
     for (const d of AXIS) {
-      const i = idx.get(d);
-      if (i === undefined) { out.push({ time: d }); continue; }
-      const c = s.close[i];
-      if (c == null) { out.push({ time: d }); continue; }
-      const o = s.open && s.open[i] != null ? s.open[i] : c;
-      const h = s.high && s.high[i] != null ? s.high[i] : c;
-      const l = s.low && s.low[i] != null ? s.low[i] : c;
+      const b = bars.get(d);
+      if (!b) { out.push({ time: d }); continue; }
       out.push({
         time: d,
-        open: round4(f(o)),
-        high: round4(f(h)),
-        low: round4(f(l)),
-        close: round4(f(c)),
+        open: round4(f(b.open)),
+        high: round4(f(b.high)),
+        low: round4(f(b.low)),
+        close: round4(f(b.close)),
       });
     }
     return out;
   }
 
-  // 라인: 정규화 수익률(%) — 복수 자산 비교
+  // 라인: 정규화 수익률(%) — 복수 자산 비교(주봉/월봉은 집계 종가 기준)
   function lineData(key) {
     const ref = seriesOf(key);
     if (!ref) return [];
-    const { s, idx, base } = ref;
+    const { bars, base } = ref;
     if (!base) return [];
     const out = [];
     for (const d of AXIS) {
-      const i = idx.get(d);
-      const v = i === undefined ? null : s.close[i];
-      out.push(v == null ? { time: d } : { time: d, value: round4((v / base - 1) * 100) });
+      const b = bars.get(d);
+      out.push(!b ? { time: d } : { time: d, value: round4((b.close / base - 1) * 100) });
     }
     return out;
   }
 
+  // 센티먼트: 현재 주기 버킷 값(일봉 = 그날 값, 주봉/월봉 = 표본수 가중 평균)
   function sentData() {
-    const map = new Map(activeRows().map((r) => [r.date, r]));
     const out = [];
     for (const d of AXIS) {
-      const r = map.get(d);
+      const r = SENTB.get(d);
       const v = r ? r[state.gauge] : null;
-      out.push(v == null ? { time: d } : { time: d, value: v });
+      out.push(v == null ? { time: d } : { time: d, value: Math.round(v * 100) / 100 });
     }
     return out;
   }
@@ -557,6 +708,14 @@
           const d = timeKey(time);
           if (!d) return '';
           const [y, m, day] = d.split('-');
+          if (state.timeframe === 'M') {
+            return type === TickMarkType.Year || Number(m) === 1 ? y : `${Number(m)}월`;
+          }
+          if (state.timeframe === 'W') {
+            if (type === TickMarkType.Year) return y;
+            if (type === TickMarkType.Month) return `${Number(m)}월`;
+            return `${Number(m)}.${Number(day)}`;
+          }
           if (type === TickMarkType.Year) return y;
           if (type === TickMarkType.Month) return `${Number(m)}월`;
           if (type === TickMarkType.DayOfMonth) return `${Number(day)}일`;
@@ -631,8 +790,23 @@
   }
 
   function sentValueAt(key) {
-    const r = activeRows().find((x) => x.date === key);
+    const r = SENTB.get(key);
     return r && r[state.gauge] != null ? r[state.gauge] : null;
+  }
+
+  // 툴팁 날짜 머리 — 주봉/월봉은 묶인 기간을 보여준다
+  function tipHeader(key) {
+    const b = BUCKETS.get(key);
+    if (state.timeframe === 'D' || !b) return ymd(key);
+    if (state.timeframe === 'W') return `${ymd(b.from)} ~ ${ymd(b.to).slice(5)}`;
+    return ymd(b.from).slice(0, 7);
+  }
+
+  function tipSub(key) {
+    const b = BUCKETS.get(key);
+    if (state.timeframe === 'D' || !b) return '';
+    const bar = tipData.days.get(key);
+    return `<div class="tip-sub">${tfLabel()}${bar ? ` · ${bar}거래일` : ''}</div>`;
   }
 
   function priceValueAt(key) {
@@ -660,18 +834,22 @@
       }
     }
 
-    const sentRow = activeRows().find((r) => r.date === key);
+    const sentRow = SENTB.get(key);
     const g = GAUGES.find((x) => x.key === state.gauge);
     if (sentRow && sentRow[g.key] != null) {
-      rows.push(`<div class="row"><span>${g.label} 지수</span><b>${sentRow[g.key].toFixed(1)}</b></div>`);
-      if (sentRow.sample_count != null) {
-        rows.push(`<div class="row"><span>댓글 표본</span><b>${sentRow.sample_count}건</b></div>`);
+      const label = state.timeframe === 'D'
+        ? `${g.label} 지수`
+        : `${g.label} ${state.timeframe === 'W' ? '주' : '월'} 평균`;
+      rows.push(`<div class="row"><span>${label}</span><b>${sentRow[g.key].toFixed(1)}</b></div>`);
+      if (sentRow.sample_count != null && sentRow.sample_count > 0) {
+        const suffix = state.timeframe === 'D' ? '건' : `건 · ${sentRow[g.key + '_days'] || sentRow.days}일 합`;
+        rows.push(`<div class="row"><span>댓글 표본</span><b>${sentRow.sample_count}${suffix}</b></div>`);
       }
-      if (sentRow.volume_flag) rows.push('<div class="flag">⚡ 댓글량 급증일</div>');
+      if (sentRow.volume_flag) rows.push('<div class="flag">⚡ 댓글량 급증일 포함</div>');
     }
 
     if (!rows.length) { tip.hidden = true; return; }
-    tip.innerHTML = `<div class="tip-date">${ymd(key)}</div>${rows.join('')}`;
+    tip.innerHTML = `<div class="tip-date">${tipHeader(key)}</div>${tipSub(key)}${rows.join('')}`;
     tip.hidden = false;
   }
 
@@ -705,7 +883,7 @@
     priceSeries.forEach((s) => { try { priceChart.removeSeries(s); } catch (_) { /* 이미 제거 */ } });
     priceSeries = [];
     priceAnchor = null;
-    tipData = { candle: new Map(), lines: new Map() };
+    tipData = { candle: new Map(), lines: new Map(), days: new Map() };
   }
 
   function renderPrice() {
@@ -717,30 +895,32 @@
     // 툴팁용 값 맵
     const candleTips = new Map();
     const lineTips = new Map();
+    const barDays = new Map();
     if (isCandle()) {
       const key = state.assets[0];
       for (const b of candleData(key)) {
         if (b.close === undefined) continue;
         candleTips.set(b.time, { ...b, key });
       }
+      // 주봉/월봉 툴팁에 "N거래일"을 표시하려면 그 종목 기준 봉 수를 쓴다
+      for (const [d, b] of AGG.get(key) || []) barDays.set(d, b.days);
     } else {
       for (const key of selectedAssets()) {
         const a = ASSETS.find((x) => x.key === key);
         const ref = seriesOf(key);
         if (!ref) continue;
-        const { s, idx, base } = ref;
+        const { bars, base } = ref;
         if (!base) continue;
         for (const d of AXIS) {
-          const i = idx.get(d);
-          const v = i === undefined ? null : s.close[i];
-          if (v == null) continue;
+          const b = bars.get(d);
+          if (!b) continue;
           const list = lineTips.get(d) || [];
-          list.push({ label: a ? a.label : key, value: (v / base - 1) * 100 });
+          list.push({ label: a ? a.label : key, value: (b.close / base - 1) * 100 });
           lineTips.set(d, list);
         }
       }
     }
-    tipData = { candle: candleTips, lines: lineTips };
+    tipData = { candle: candleTips, lines: lineTips, days: barDays };
 
     if (isCandle()) {
       const key = state.assets[0];
@@ -762,7 +942,7 @@
       s.setData(candleData(key));
       priceSeries.push(s);
       priceAnchor = s;
-      $('#priceTitle').textContent = `가격 · ${a.label} 캔들 (시·고·저·종)${pct ? ' · 기간 시작 = 0%' : ''}`;
+      $('#priceTitle').textContent = `가격 · ${a.label} ${tfLabel()} 캔들 (시·고·저·종)${pct ? ' · 기간 시작 = 0%' : ''}`;
     } else {
       for (const key of selectedAssets()) {
         const a = ASSETS.find((x) => x.key === key);
@@ -780,7 +960,7 @@
       }
       priceAnchor = priceSeries[priceSeries.length - 1] || null;
       const names = selectedAssets().map((k) => (ASSETS.find((x) => x.key === k) || {}).label || k).join(' / ');
-      $('#priceTitle').textContent = `가격 · 수익률 % (${names})`;
+      $('#priceTitle').textContent = `가격 · ${tfLabel()} 수익률 % (${names})`;
     }
 
     if (priceChart.timeScale().getVisibleLogicalRange() == null) applyFullRange();
@@ -818,11 +998,15 @@
     sentSeries.setData(sentData());
     applyBaselines();
 
-    $('#sentTitle').textContent = `센티먼트 지수 0~100 · ${g.label}`;
+    $('#sentTitle').textContent = `센티먼트 지수 0~100 · ${g.label}${state.timeframe === 'D' ? '' : ` · ${tfLabel()} 평균`}`;
+    const bucketCount = AXIS.filter((d) => {
+      const r = SENTB.get(d);
+      return r && r[state.gauge] != null;
+    }).length;
     $('#sentHint').textContent = state.example
-      ? `예시(가상) ${activeRows().length}일`
+      ? `예시(가상) ${activeRows().length}일 · ${tfLabel()} ${bucketCount}개`
       : hasReal()
-        ? `실데이터 ${SENT.rows.length}일`
+        ? `실데이터 ${SENT.rows.length}일 · ${tfLabel()} ${bucketCount}개`
         : '파일럿 수집 중';
 
     if (sentChart.timeScale().getVisibleLogicalRange() == null) applyFullRange();
@@ -902,14 +1086,19 @@
   function applyFullRange() {
     const n = AXIS.length;
     if (!n) return;
-    const range = { from: -0.5, to: n - 0.5 };
+    const from = -0.5;
+    let to = n - 0.5;
+    // 봉이 몇 개 없을 때(예: 월봉 + 3개월) 캔들이 화면을 꽉 채우지 않도록 최대 봉폭을 둔다
+    const w = priceChart ? priceChart.timeScale().width() : 0;
+    if (w > 0 && w / n > MAX_BAR_SPACING) to = from + w / MAX_BAR_SPACING;
+    const range = { from, to };
     try { priceChart.timeScale().setVisibleLogicalRange(range); } catch (_) { /* 클램프 */ }
     try { sentChart.timeScale().setVisibleLogicalRange(range); } catch (_) { /* 클램프 */ }
   }
 
   function refresh() {
     if (!PRICES || !priceChart) return;
-    AXIS = buildAxis();
+    prepareData();
     paintZones();
     renderGauges();
     renderBanner();
@@ -923,6 +1112,8 @@
     renderLegend();
     $('#chartNote').textContent =
       `가격: Yahoo Finance 일별 OHLCV(지연) · ` +
+      (state.timeframe === 'D' ? '일봉 원자료' : `${tfLabel()}: 일봉 집계(시=첫날, 고·저=기간, 종=마지막날)`) +
+      ' · ' +
       (state.mode === 'pct' ? '기간 첫 종가 = 0%' : '선택 자산 원값') +
       ' · ' +
       (state.example ? '센티먼트는 예시(가상) 값' : hasReal() ? '센티먼트 실데이터' : '센티먼트 파일럿 대기');
@@ -981,6 +1172,14 @@
       if (!b) return;
       state.mode = b.dataset.mode;
       if (state.mode === 'raw' && state.assets.length > 1) state.assets = [state.assets[0]];
+      syncChips();
+      refresh();
+    });
+
+    $('#tfSeg').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-tf]');
+      if (!b || state.timeframe === b.dataset.tf) return;
+      state.timeframe = b.dataset.tf;
       syncChips();
       refresh();
     });
@@ -1045,7 +1244,19 @@
     buildChips();
 
     // 상태 확인용 읽기 전용 핸들(콘솔 없이 검증할 때 사용)
-    window.__xsent = { state, charts: () => ({ priceChart, sentChart }) };
+    window.__xsent = {
+      state,
+      charts: () => ({ priceChart, sentChart }),
+      data: () => ({
+        timeframe: state.timeframe,
+        period: state.period,
+        mode: state.mode,
+        axis: AXIS.slice(),
+        candles: candleData(state.assets[0]),
+        sent: sentData(),
+        bars: [...(AGG.get(state.assets[0]) || new Map())].map(([d, b]) => ({ d, ...b })),
+      }),
+    };
 
     if (hasReal()) {
       state.example = false;

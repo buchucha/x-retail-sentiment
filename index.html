@@ -7,7 +7,7 @@
 <meta name="description" content="X(트위터) 리테일 투자자 댓글 심리를 0~100 지수로 만들어 QQQ·SPY·KOSPI·BTC 가격과 겹쳐 보는 무료 대시보드." />
 <meta name="color-scheme" content="dark light" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f0b429'/%3E%3Cpath d='M8 21 L13 13 L18 18 L24 9' stroke='%23111' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="assets/styles.css?v=4" />
+<link rel="stylesheet" href="assets/styles.css?v=5" />
 </head>
 <body>
 <noscript><p style="margin:0;padding:14px 20px;background:#3a2a10;color:#ffd27a">이 대시보드는 JavaScript가 필요합니다. 브라우저에서 스크립트를 허용한 뒤 새로고침해 주세요.</p></noscript>
@@ -120,6 +120,15 @@
       </div>
 
       <div class="tb-group">
+        <span class="tb-label">주기</span>
+        <div class="seg" id="tfSeg" role="group" aria-label="차트 주기">
+          <button type="button" data-tf="D" class="active">일봉</button>
+          <button type="button" data-tf="W">주봉</button>
+          <button type="button" data-tf="M">월봉</button>
+        </div>
+      </div>
+
+      <div class="tb-group">
         <span class="tb-label">가격</span>
         <div class="seg" id="priceModeSeg" role="group" aria-label="가격 표시 방식">
           <button type="button" data-mode="raw" class="active">캔들(원값)</button>
@@ -174,7 +183,7 @@
       <div class="crosshair-tip" id="tip" hidden></div>
     </div>
 
-    <p class="chart-note" id="chartNote">가격: Yahoo Finance 일별 OHLCV(지연) · 센티먼트: X 공개 댓글 라벨링</p>
+    <p class="chart-note" id="chartNote">가격: Yahoo Finance 일별 OHLCV(지연) · 주봉·월봉은 일봉 집계 · 센티먼트: X 공개 댓글 라벨링</p>
   </section>
 
   <section class="grid-2">
@@ -238,11 +247,11 @@
   <footer class="foot">
     <p>가격: Yahoo Finance 일별 OHLCV (지연 데이터) · 센티먼트: X 공개 댓글 라벨링 · 투자 판단의 근거로 단독 사용하지 마세요.<br />
       차트: <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> © TradingView, Inc. — Apache License 2.0 (<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">LICENSE</a>)</p>
-    <p class="muted" id="footVersion">v1.1</p>
+    <p class="muted" id="footVersion">v1.2</p>
   </footer>
 </div>
 
 <script src="assets/lightweight-charts.standalone.production.js"></script>
-<script src="assets/app.js?v=4"></script>
+<script src="assets/app.js?v=5"></script>
 </body>
 </html>

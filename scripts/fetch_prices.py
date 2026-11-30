@@ -11,7 +11,7 @@
     close[]  : 기존 버전과 호환용으로 유지 (캔들 없이 선만 그리는 소비자 대비)
 
 사용법:
-    python3 scripts/fetch_prices.py            # 기본 6개월
+    python3 scripts/fetch_prices.py            # 기본 2년(일봉 ~500봉 → 주봉 ~104봉, 월봉 ~24봉)
     python3 scripts/fetch_prices.py --range 1y
 """
 from __future__ import annotations
@@ -117,7 +117,7 @@ def parse_series(payload: dict) -> list[dict]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--range", default="6mo", help="yahoo range: 1mo/3mo/6mo/1y …")
+    ap.add_argument("--range", default="2y", help="yahoo range: 1mo/3mo/6mo/1y/2y …")
     args = ap.parse_args()
 
     out: dict = {
