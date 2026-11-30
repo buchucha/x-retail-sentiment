@@ -1,9 +1,20 @@
 /* X 리테일 센티먼트 대시보드
- * - 가격: data/prices.json (Yahoo Finance 일별 종가, scripts/fetch_prices.py 로 생성)
+ * - 차트: TradingView Lightweight Charts v5 (Apache-2.0, 로컬 번들)
+ * - 가격: data/prices.json (Yahoo Finance 일별 OHLCV, scripts/fetch_prices.py 로 생성)
  * - 센티먼트: data/sentiment.json (없으면 '수집 대기', 예시 토글로 모양만 미리보기)
+ *
+ * 상단 = 자산 가격(단일 자산: 캔들스틱 / 복수 자산: 0% 기준 정규화 라인)
+ * 하단 = 센티먼트 0~100 (Area + 기준선 20/80 · 10/90 + 공포/탐욕 구간 음영)
+ * 두 차트의 타임스케일·십자선은 양방향으로 동기화한다.
  */
 (() => {
   'use strict';
+
+  const LWC = window.LightweightCharts;
+  const {
+    createChart, CandlestickSeries, LineSeries, AreaSeries,
+    CrosshairMode, LineStyle, ColorType,
+  } = LWC || {};
 
   /* ───────────────────────── 상수 ───────────────────────── */
   const ASSETS = [
@@ -20,8 +31,8 @@
   ];
 
   const state = {
-    period: 90,
-    mode: 'pct',
+    period: 90,          // 14 | 30 | 90 | 'all'
+    mode: 'raw',         // raw | pct
     assets: ['QQQ'],
     gauge: 'composite',
     bl2080: true,
@@ -33,10 +44,14 @@
   let SENT = { rows: [], meta: {} };
   let EXAMPLE = [];
   let AXIS = [];
+
   let priceChart = null;
   let sentChart = null;
-  let hoverIdx = null;
-  let pointer = { x: 0, y: 0 };
+  let priceSeries = [];      // 현재 상단 차트에 붙어 있는 시리즈
+  let priceAnchor = null;    // 십자선 동기화용 기준 시리즈
+  let sentSeries = null;     // 센티먼트 Area
+  let sentLines = [];        // 기준선(price line) 핸들
+  let tipData = { candle: new Map(), lines: new Map() }; // time → 툴팁 값
 
   const $ = (sel) => document.querySelector(sel);
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -49,6 +64,17 @@
   const mmdd = (d) => `${d.slice(5, 7)}.${d.slice(8, 10)}`;
   const ymd = (d) => d.replace(/-/g, '.');
 
+  // Lightweight Charts 가 돌려주는 time(BusinessDay | string | timestamp)을 YYYY-MM-DD 로
+  function timeKey(t) {
+    if (t === null || t === undefined) return null;
+    if (typeof t === 'string') return t.slice(0, 10);
+    if (typeof t === 'number') return new Date(t * 1000).toISOString().slice(0, 10);
+    if (typeof t === 'object' && 'year' in t) {
+      return `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`;
+    }
+    return null;
+  }
+
   /* ───────────────────────── 데이터 로드 ───────────────────────── */
   async function loadJSON(path) {
     try {
@@ -59,6 +85,12 @@
       console.warn('[dashboard] 불러오기 실패:', path, err);
       return null;
     }
+  }
+
+  function num(v) {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
   }
 
   function normalizeSentiment(raw) {
@@ -84,12 +116,6 @@
       });
     }
     return { rows: [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)), meta };
-  }
-
-  function num(v) {
-    if (v === null || v === undefined || v === '') return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
   }
 
   /* ───────────────────────── 예시(가상) 데이터 ───────────────────────── */
@@ -136,13 +162,14 @@
   /* ───────────────────────── 축 구성 ───────────────────────── */
   function buildAxis() {
     const set = new Set();
-    if (PRICES) for (const k in PRICES.series) PRICES.series[k].dates.forEach((d) => set.add(d));
+    if (PRICES) for (const k in PRICES.series) (PRICES.series[k].dates || []).forEach((d) => set.add(d));
     activeRows().forEach((r) => set.add(r.date));
     const all = [...set].sort();
     if (!all.length) return [];
+    if (state.period === 'all') return all;
     const last = all[all.length - 1];
     const cutoff = addDays(last, -(state.period - 1));
-    return all.filter((d) => d >= cutoff && d <= last);
+    return all.filter((d) => d >= cutoff);
   }
 
   /* ───────────────────────── 게이지 ───────────────────────── */
@@ -226,6 +253,18 @@
   }
 
   /* ───────────────────────── 배너·상태 ───────────────────────── */
+  function sumSamples(rows) {
+    const total = rows.reduce((acc, r) => acc + (r.sample_count || 0), 0);
+    return total ? total.toLocaleString('ko-KR') : '—';
+  }
+
+  function fmtMetaTime(v) {
+    if (!v) return '—';
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return String(v);
+    return d.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
   function renderBanner() {
     const banner = $('#banner');
     const pill = $('#dataStatusPill');
@@ -269,31 +308,20 @@
     $('#sentEmpty').hidden = hasReal() || state.example;
   }
 
-  function sumSamples(rows) {
-    const total = rows.reduce((acc, r) => acc + (r.sample_count || 0), 0);
-    return total ? total.toLocaleString('ko-KR') : '—';
-  }
-
-  function fmtMetaTime(v) {
-    if (!v) return '—';
-    const d = new Date(v);
-    if (Number.isNaN(d.getTime())) return String(v);
-    return d.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-  }
-
   function renderStatus() {
     const keys = PRICES ? Object.keys(PRICES.series) : [];
     let minD = '—', maxD = '—', bars = 0;
     if (keys.length) {
       const dates = [];
-      keys.forEach((k) => dates.push(...PRICES.series[k].dates));
+      keys.forEach((k) => dates.push(...(PRICES.series[k].dates || [])));
       dates.sort();
       minD = dates[0];
       maxD = dates[dates.length - 1];
       bars = Math.max(...keys.map((k) => PRICES.series[k].bars || PRICES.series[k].dates.length));
     }
+    const ohlc = keys.length && PRICES.series[keys[0]].high ? 'OHLCV' : '종가';
     $('#priceStatus').textContent = keys.length
-      ? `${keys.length}종 ${ymd(minD)} ~ ${ymd(maxD)} · ${bars}봉`
+      ? `${keys.length}종 ${ymd(minD)} ~ ${ymd(maxD)} · ${bars}봉 · ${ohlc}`
       : '가격 데이터 없음';
 
     if (hasReal()) {
@@ -335,16 +363,14 @@
       b.style.setProperty('--c', a.color);
       b.innerHTML = `<i class="swatch"></i>${a.label}`;
       b.addEventListener('click', () => {
-        if (state.mode === 'raw') {
-          state.assets = [a.key];
+        const i = state.assets.indexOf(a.key);
+        if (i >= 0) {
+          if (state.assets.length === 1) return; // 최소 1개 유지
+          state.assets.splice(i, 1);
+          if (state.assets.length === 1) state.mode = 'raw';
         } else {
-          const i = state.assets.indexOf(a.key);
-          if (i >= 0) {
-            if (state.assets.length === 1) return; // 최소 1개 유지
-            state.assets.splice(i, 1);
-          } else {
-            state.assets.push(a.key);
-          }
+          state.assets.push(a.key);
+          if (state.assets.length >= 2) state.mode = 'pct'; // 복수 자산 = 정규화 라인
         }
         syncChips();
         refresh();
@@ -368,6 +394,9 @@
       });
       gaugeBox.append(b);
     }
+    document.querySelectorAll('#priceModeSeg button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === state.mode);
+    });
     syncChips();
   }
 
@@ -384,397 +413,237 @@
       c.classList.toggle('off', !on);
       c.setAttribute('aria-pressed', String(on));
     });
-    $('#priceHint').textContent =
-      state.mode === 'pct' ? '기간 시작 = 0%' : '원값 · 자산 1개씩';
+    document.querySelectorAll('#priceModeSeg button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === state.mode);
+    });
+    $('#priceHint').textContent = state.mode === 'raw' ? '캔들 · 자산 1개' : '기간 시작 = 0%';
   }
 
-  /* ───────────────────────── 차트 ───────────────────────── */
-  const axisWidth = () => (window.innerWidth < 560 ? 58 : 70);
+  /* ───────────────────────── 시리즈 데이터 ───────────────────────── */
+  const isCandle = () => state.assets.length === 1 && state.mode === 'raw';
+  const selectedAssets = () => (state.mode === 'raw' ? state.assets.slice(0, 1) : state.assets);
 
-  function priceDatasets(labels) {
-    const out = [];
-    const selected = state.mode === 'raw' ? state.assets.slice(0, 1) : state.assets;
-
-    for (const key of selected) {
-      const s = PRICES && PRICES.series[key];
-      if (!s) continue;
-      const meta = ASSETS.find((a) => a.key === key);
-      const map = new Map(s.dates.map((d, i) => [d, s.close[i]]));
-
-      if (state.mode === 'pct') {
-        let base = null;
-        for (const d of labels) {
-          if (map.has(d)) { base = map.get(d); break; }
-        }
-        if (!base) continue;
-        out.push({
-          label: meta.label,
-          data: labels.map((d) => {
-            const v = map.get(d);
-            return v == null ? null : (v / base - 1) * 100;
-          }),
-          borderColor: meta.color,
-          backgroundColor: meta.color,
-          borderWidth: 2,
-          pointRadius: 0,
-          pointHoverRadius: 0,
-          tension: 0.15,
-          spanGaps: false,
-        });
-      } else {
-        out.push({
-          label: meta.label,
-          data: labels.map((d) => (map.has(d) ? map.get(d) : null)),
-          borderColor: meta.color,
-          backgroundColor: meta.color,
-          borderWidth: 2,
-          pointRadius: 0,
-          pointHoverRadius: 0,
-          tension: 0.15,
-          spanGaps: false,
-        });
+  function seriesOf(key) {
+    const s = PRICES && PRICES.series ? PRICES.series[key] : null;
+    if (!s) return null;
+    const idx = new Map(s.dates.map((d, i) => [d, i]));
+    const base = (() => {
+      for (const d of AXIS) {
+        const i = idx.get(d);
+        const v = i == null ? null : s.close[i];
+        if (v != null) return v;
       }
+      return null;
+    })();
+    return { s, idx, base };
+  }
+
+  // 캔들: { time, open, high, low, close } (없는 날은 whitespace)
+  function candleData(key) {
+    const ref = seriesOf(key);
+    if (!ref) return [];
+    const { s, idx, base } = ref;
+    const norm = state.mode === 'pct' && base;
+    const f = (v) => (norm ? (v / base - 1) * 100 : v);
+    const out = [];
+    for (const d of AXIS) {
+      const i = idx.get(d);
+      if (i === undefined) { out.push({ time: d }); continue; }
+      const c = s.close[i];
+      if (c == null) { out.push({ time: d }); continue; }
+      const o = s.open && s.open[i] != null ? s.open[i] : c;
+      const h = s.high && s.high[i] != null ? s.high[i] : c;
+      const l = s.low && s.low[i] != null ? s.low[i] : c;
+      out.push({
+        time: d,
+        open: round4(f(o)),
+        high: round4(f(h)),
+        low: round4(f(l)),
+        close: round4(f(c)),
+      });
     }
     return out;
   }
 
-  function sentimentDataset(labels) {
-    const g = GAUGES.find((x) => x.key === state.gauge);
-    const rows = activeRows();
-    const map = new Map(rows.map((r) => [r.date, r[g.key]]));
-    const data = labels.map((d) => {
-      const v = map.get(d);
-      return v == null ? null : v;
-    });
-    if (!data.some((v) => v != null)) return null;
-
-    const ctx = document.createElement('canvas').getContext('2d');
-    const grad = ctx.createLinearGradient(0, 0, 0, 186);
-    grad.addColorStop(0, hexToRgba(g.color, 0.26));
-    grad.addColorStop(1, hexToRgba(g.color, 0.01));
-
-    return {
-      label: g.label,
-      data,
-      borderColor: g.color,
-      backgroundColor: grad,
-      borderWidth: 2.2,
-      borderDash: state.example ? [7, 5] : [],
-      pointRadius: 0,
-      pointHoverRadius: 0,
-      tension: 0.25,
-      spanGaps: false,
-      fill: true,
-      order: 1,
-    };
-  }
-
-  function baselineDatasets(labels) {
-    const sets = [];
-    if (state.bl2080) {
-      sets.push(baseline(labels, 20, cssVar('--fear'), [5, 4], '20'));
-      sets.push(baseline(labels, 80, cssVar('--greed'), [5, 4], '80'));
+  // 라인: 정규화 수익률(%) — 복수 자산 비교
+  function lineData(key) {
+    const ref = seriesOf(key);
+    if (!ref) return [];
+    const { s, idx, base } = ref;
+    if (!base) return [];
+    const out = [];
+    for (const d of AXIS) {
+      const i = idx.get(d);
+      const v = i === undefined ? null : s.close[i];
+      out.push(v == null ? { time: d } : { time: d, value: round4((v / base - 1) * 100) });
     }
-    if (state.bl1090) {
-      sets.push(baseline(labels, 10, cssVar('--fear'), [2, 4], '10'));
-      sets.push(baseline(labels, 90, cssVar('--greed'), [2, 4], '90'));
-    }
-    return sets;
+    return out;
   }
 
-  function baseline(labels, value, color, dash, name) {
-    return {
-      label: `기준 ${name}`,
-      data: labels.map(() => value),
-      borderColor: color,
-      borderWidth: 1,
-      borderDash: dash,
-      pointRadius: 0,
-      pointHoverRadius: 0,
-      tension: 0,
-      fill: false,
-      order: 9,
-      isBaseline: true,
-    };
+  function sentData() {
+    const map = new Map(activeRows().map((r) => [r.date, r]));
+    const out = [];
+    for (const d of AXIS) {
+      const r = map.get(d);
+      const v = r ? r[state.gauge] : null;
+      out.push(v == null ? { time: d } : { time: d, value: v });
+    }
+    return out;
   }
+
+  const round4 = (v) => Math.round(v * 10000) / 10000;
 
   function hexToRgba(hex, alpha) {
-    const h = hex.replace('#', '');
+    const h = String(hex).replace('#', '').trim();
+    if (h.length !== 3 && h.length !== 6) return `rgba(136,136,136,${alpha})`;
     const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
   }
 
-  const crosshairPlugin = {
-    id: 'crosshair',
-    afterDatasetsDraw(chart) {
-      const idx = chart.$hover;
-      if (idx == null || idx < 0) return;
-      const { ctx, chartArea, scales } = chart;
-      const x = scales.x.getPixelForValue(idx);
-      if (!Number.isFinite(x)) return;
+  function priceFormatFor(key, pct) {
+    if (pct) return { type: 'custom', formatter: (v) => `${v.toFixed(1)}%`, minMove: 0.1 };
+    if (key === 'BTC') return { type: 'custom', formatter: (v) => Math.round(v).toLocaleString('en-US'), minMove: 1 };
+    if (key === 'KOSPI') {
+      return {
+        type: 'custom',
+        formatter: (v) => v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        minMove: 0.01,
+      };
+    }
+    return { type: 'price', precision: 2, minMove: 0.01 };
+  }
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = cssVar('--text-dim');
-      ctx.globalAlpha = 0.5;
-      ctx.moveTo(x, chartArea.top);
-      ctx.lineTo(x, chartArea.bottom);
-      ctx.stroke();
-      ctx.restore();
-
-      // 데이터 점 강조
-      chart.data.datasets.forEach((ds, i) => {
-        if (ds.isBaseline) return;
-        const meta = chart.getDatasetMeta(i);
-        if (!meta || meta.hidden) return;
-        const v = ds.data[idx];
-        if (v == null) return;
-        const pt = meta.data[idx];
-        if (!pt) return;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 3.4, 0, Math.PI * 2);
-        ctx.fillStyle = ds.borderColor;
-        ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = cssVar('--panel');
-        ctx.stroke();
-        ctx.restore();
-      });
-    },
-  };
-
-  function makePriceChart(labels, datasets) {
-    const labelColor = cssVar('--muted');
-    const gridColor = cssVar('--grid');
-    const rawKey = state.assets[0];
-    const rawDecimals = rawKey === 'KOSPI' ? 2 : rawKey === 'BTC' ? 0 : 2;
-
-    return new Chart($('#priceChart'), {
-      type: 'line',
-      data: { labels, datasets },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: false,
-        interaction: { mode: 'index', intersect: false },
-        layout: { padding: { top: 6, right: 4 } },
-        plugins: { legend: { display: false }, tooltip: { enabled: false } },
-        scales: {
-          x: {
-            grid: { display: false },
-            border: { display: false },
-            ticks: { display: false },
-          },
-          y: {
-            position: 'left',
-            afterFit(scale) { scale.width = axisWidth(); },
-            grid: { color: gridColor, drawTicks: false },
-            border: { display: false },
-            ticks: {
-              color: labelColor,
-              font: { size: 10.5 },
-              maxTicksLimit: 6,
-              padding: 6,
-              callback(v) {
-                if (state.mode === 'pct') return `${Math.round(v)}%`;
-                return Number(v).toLocaleString('en-US', { maximumFractionDigits: rawDecimals });
-              },
-            },
-          },
-        },
+  /* ───────────────────────── 차트 생성 ───────────────────────── */
+  function baseOptions() {
+    const grid = cssVar('--grid');
+    const muted = cssVar('--muted');
+    const border = cssVar('--border');
+    const dim = cssVar('--text-dim');
+    return {
+      autoSize: true,
+      layout: {
+        background: { type: ColorType.Solid, color: 'transparent' },
+        textColor: muted,
+        fontFamily: getComputedStyle(document.body).fontFamily,
+        fontSize: 11,
+        attributionLogo: true,
       },
-      plugins: [crosshairPlugin],
-    });
-  }
-
-  function makeSentChart(labels, datasets) {
-    const labelColor = cssVar('--muted');
-    const gridColor = cssVar('--grid');
-    return new Chart($('#sentChart'), {
-      type: 'line',
-      data: { labels, datasets },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: false,
-        interaction: { mode: 'index', intersect: false },
-        layout: { padding: { top: 4, right: 4 } },
-        plugins: { legend: { display: false }, tooltip: { enabled: false } },
-        scales: {
-          x: {
-            grid: { display: false },
-            border: { display: false },
-            ticks: {
-              color: labelColor,
-              font: { size: 10.5 },
-              maxTicksLimit: 8,
-              maxRotation: 0,
-              autoSkip: true,
-              callback(v) {
-                const label = this.getLabelForValue(v);
-                return label ? mmdd(label) : '';
-              },
-            },
-          },
-          y: {
-            min: 0,
-            max: 100,
-            position: 'left',
-            afterFit(scale) { scale.width = axisWidth(); },
-            grid: { color: gridColor, drawTicks: false },
-            border: { display: false },
-            ticks: {
-              stepSize: 20,
-              color: labelColor,
-              font: { size: 10.5 },
-              padding: 6,
-            },
-          },
-        },
+      grid: {
+        vertLines: { color: grid, style: LineStyle.Dotted },
+        horzLines: { color: grid, style: LineStyle.Dotted },
       },
-      plugins: [crosshairPlugin],
-    });
-  }
-
-  function renderCharts() {
-    if (typeof Chart === 'undefined') return;
-    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-    Chart.defaults.font.size = 11;
-
-    if (priceChart) { priceChart.destroy(); priceChart = null; }
-    if (sentChart) { sentChart.destroy(); sentChart = null; }
-    hoverIdx = null;
-    $('#tip').hidden = true;
-
-    const labels = AXIS;
-    const pds = priceDatasets(labels);
-    priceChart = makePriceChart(labels, pds);
-    priceChart.$hover = null;
-    attachHover(priceChart);
-
-    const sds = [];
-    sds.push(...baselineDatasets(labels));
-    const sent = sentimentDataset(labels);
-    if (sent) sds.push(sent);
-
-    sentChart = makeSentChart(labels, sds);
-    sentChart.$hover = null;
-    attachHover(sentChart);
-
-    $('#priceTitle').textContent =
-      state.mode === 'pct' ? `가격 · 수익률 % (${state.assets.map((k) => ASSETS.find((a) => a.key === k).label).join(' / ')})` : '가격 · 원값';
-    const g = GAUGES.find((x) => x.key === state.gauge);
-    $('#sentTitle').textContent = `센티먼트 지수 0~100 · ${g.label}`;
-    $('#sentHint').textContent = state.example
-      ? `예시(가상) ${activeRows().length}일`
-      : hasReal()
-        ? `실데이터 ${SENT.rows.length}일`
-        : '파일럿 수집 중';
-
-    $('#chartNote').textContent =
-      `가격 출처: Yahoo Finance 일별 종가(지연) · ${state.mode === 'pct' ? '기간 첫 값 = 0%' : '선택 자산 원값'} · ` +
-      (state.example ? '센티먼트는 예시(가상) 값' : hasReal() ? '센티먼트 실데이터' : '센티먼트 파일럿 대기');
-
-    renderLegend();
-  }
-
-  function renderLegend() {
-    const box = $('#chartLegend');
-    box.innerHTML = '';
-    const selected = state.mode === 'raw' ? state.assets.slice(0, 1) : state.assets;
-    for (const key of selected) {
-      const a = ASSETS.find((x) => x.key === key);
-      if (!a) continue;
-      const s = document.createElement('span');
-      s.innerHTML = `<i style="border-color:${a.color}"></i>${a.label}`;
-      box.append(s);
-    }
-    const g = GAUGES.find((x) => x.key === state.gauge);
-    const s = document.createElement('span');
-    s.innerHTML = `<i style="border-color:${g.color};${state.example ? 'border-top-style:dashed' : ''}"></i>${g.label} 지수${state.example ? ' (예시)' : ''}`;
-    box.append(s);
-    if (state.bl2080) {
-      const b = document.createElement('span');
-      b.innerHTML = `<i style="border-color:${cssVar('--fear')};border-top-style:dashed"></i>20/80`;
-      box.append(b);
-    }
-    if (state.bl1090) {
-      const b = document.createElement('span');
-      b.innerHTML = `<i style="border-color:${cssVar('--greed')};border-top-style:dotted"></i>10/90`;
-      box.append(b);
-    }
-  }
-
-  /* ───────────────────────── 호버·툴팁 ───────────────────────── */
-  function attachHover(chart) {
-    const canvas = chart.canvas;
-    const move = (ev) => {
-      const point = ev.touches ? ev.touches[0] : ev;
-      const rect = canvas.getBoundingClientRect();
-      const stackRect = $('#chartStack').getBoundingClientRect();
-      pointer = { x: point.clientX - stackRect.left, y: point.clientY - stackRect.top };
-      const raw = chart.scales.x.getValueForPixel(point.clientX - rect.left);
-      if (!Number.isFinite(raw)) return;
-      setHover(clamp(Math.round(raw), 0, AXIS.length - 1));
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: dim, width: 1, style: LineStyle.Dashed, labelBackgroundColor: cssVar('--panel-2') },
+        horzLine: { color: dim, width: 1, style: LineStyle.Dashed, labelBackgroundColor: cssVar('--panel-2') },
+      },
+      rightPriceScale: {
+        borderColor: border,
+        textColor: muted,
+        minimumWidth: 68,
+        scaleMargins: { top: 0.08, bottom: 0.08 },
+      },
+      timeScale: {
+        borderColor: border,
+        textColor: muted,
+        timeVisible: false,
+        secondsVisible: false,
+        rightOffset: 1,
+        barSpacing: 7,
+        minBarSpacing: 0.4,
+        fixLeftEdge: true,
+        fixRightEdge: true,
+      },
+      localization: { locale: 'ko-KR' },
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
     };
-    canvas.addEventListener('mousemove', move);
-    canvas.addEventListener('touchstart', move, { passive: true });
-    canvas.addEventListener('touchmove', move, { passive: true });
-    canvas.addEventListener('mouseleave', () => setHover(null));
   }
 
-  function setHover(idx) {
-    if (idx === hoverIdx) { if (idx != null) positionTip(); return; }
-    hoverIdx = idx;
-    [priceChart, sentChart].forEach((c) => {
-      if (!c) return;
-      c.$hover = idx;
-      c.update('none');
-    });
-    if (idx == null) {
+  function initCharts() {
+    priceChart = createChart($('#priceChart'), baseOptions());
+    sentChart = createChart($('#sentChart'), baseOptions());
+    sentChart.applyOptions({ timeScale: { rightOffset: 1, barSpacing: 7 } });
+
+    linkTimeScales(priceChart, sentChart);
+    priceChart.subscribeCrosshairMove((param) => onCrosshair('price', param));
+    sentChart.subscribeCrosshairMove((param) => onCrosshair('sent', param));
+  }
+
+  // ── 타임스케일 양방향 동기화 ──────────────────────────────
+  function linkTimeScales(a, b) {
+    let lock = 0;
+    const mirror = (from, to) => (range) => {
+      if (!range || performance.now() < lock) return;
+      lock = performance.now() + 40;
+      try { to.timeScale().setVisibleLogicalRange(range); } catch (_) { /* 범위 밖 */ }
+    };
+    a.timeScale().subscribeVisibleLogicalRangeChange(mirror(a, b));
+    b.timeScale().subscribeVisibleLogicalRangeChange(mirror(b, a));
+  }
+
+  // ── 십자선 양방향 동기화 + 툴팁 ────────────────────────────
+  let crossLock = 0;
+
+  function onCrosshair(source, param) {
+    const other = source === 'price' ? sentChart : priceChart;
+    const otherSeries = source === 'price' ? sentSeries : priceAnchor;
+    const key = param && param.time !== undefined ? timeKey(param.time) : null;
+    const hasPoint = !!(param && param.point);
+
+    if (performance.now() >= crossLock) {
+      crossLock = performance.now() + 40;
+      if (!hasPoint || !key || !other || !otherSeries) {
+        if (other) other.clearCrosshairPosition();
+      } else {
+        const anchor = source === 'price'
+          ? (sentValueAt(key) ?? 50)
+          : (priceValueAt(key) ?? 50);
+        try {
+          other.setCrosshairPosition(anchor, param.time, otherSeries);
+        } catch (_) { /* 시리즈 없음 */ }
+      }
+    }
+
+    if (!hasPoint || !key) {
       $('#tip').hidden = true;
       return;
     }
-    renderTip(idx);
-    positionTip();
+    renderTip(key);
+    positionTip(param, source);
   }
 
-  function positionTip() {
-    const tip = $('#tip');
-    if (hoverIdx == null) { tip.hidden = true; return; }
-    const stack = $('#chartStack').getBoundingClientRect();
-    tip.hidden = false;
-    const w = tip.offsetWidth || 180;
-    const h = tip.offsetHeight || 120;
-    let left = pointer.x + 14;
-    if (left + w > stack.width - 4) left = pointer.x - w - 14;
-    let top = pointer.y;
-    top = clamp(top, h / 2 + 4, stack.height - h / 2 - 4);
-    tip.style.left = `${Math.max(4, left)}px`;
-    tip.style.top = `${top}px`;
+  function sentValueAt(key) {
+    const r = activeRows().find((x) => x.date === key);
+    return r && r[state.gauge] != null ? r[state.gauge] : null;
   }
 
-  function renderTip(idx) {
-    const date = AXIS[idx];
-    if (!date) return;
+  function priceValueAt(key) {
+    const bar = tipData.candle.get(key);
+    if (bar) return bar.close;
+    const first = (tipData.lines.get(key) || [])[0];
+    return first ? first.value : null;
+  }
+
+  function renderTip(key) {
     const tip = $('#tip');
     const rows = [];
 
-    // 가격
-    const pds = priceChart ? priceChart.data.datasets : [];
-    for (let i = 0; i < pds.length; i++) {
-      const ds = pds[i];
-      if (ds.isBaseline) continue;
-      const v = ds.data[idx];
-      if (v == null) continue;
-      rows.push(`<div class="row"><span>${ds.label}</span><b>${state.mode === 'pct' ? fmtPct(v) : fmtRaw(v, ds.label)}</b></div>`);
+    if (isCandle()) {
+      const b = tipData.candle.get(key);
+      if (!b) { tip.hidden = true; return; }
+      const fmt = (v) => rawPrice(b.key, v);
+      rows.push(`<div class="row"><span>시가</span><b>${fmt(b.open)}</b></div>`);
+      rows.push(`<div class="row"><span>고가</span><b>${fmt(b.high)}</b></div>`);
+      rows.push(`<div class="row"><span>저가</span><b>${fmt(b.low)}</b></div>`);
+      rows.push(`<div class="row"><span>종가</span><b>${fmt(b.close)}</b></div>`);
+    } else {
+      for (const t of tipData.lines.get(key) || []) {
+        rows.push(`<div class="row"><span>${t.label}</span><b>${fmtPct(t.value)}</b></div>`);
+      }
     }
 
-    // 센티먼트
-    const sentRow = activeRows().find((r) => r.date === date);
+    const sentRow = activeRows().find((r) => r.date === key);
     const g = GAUGES.find((x) => x.key === state.gauge);
     if (sentRow && sentRow[g.key] != null) {
       rows.push(`<div class="row"><span>${g.label} 지수</span><b>${sentRow[g.key].toFixed(1)}</b></div>`);
@@ -785,25 +654,292 @@
     }
 
     if (!rows.length) { tip.hidden = true; return; }
-    tip.innerHTML = `<div class="tip-date">${ymd(date)}</div>${rows.join('')}`;
+    tip.innerHTML = `<div class="tip-date">${ymd(key)}</div>${rows.join('')}`;
+    tip.hidden = false;
+  }
+
+  function positionTip(param, source) {
+    const tip = $('#tip');
+    const host = source === 'price' ? $('#priceChart') : $('#sentChart');
+    const stack = $('#chartStack');
+    if (!host || !stack) return;
+    const hr = host.getBoundingClientRect();
+    const sr = stack.getBoundingClientRect();
+    const px = hr.left - sr.left + param.point.x;
+    const py = hr.top - sr.top + param.point.y;
+    const w = tip.offsetWidth || 170;
+    const h = tip.offsetHeight || 120;
+    let left = px + 16;
+    if (left + w > sr.width - 4) left = px - w - 16;
+    const top = clamp(py, h / 2 + 4, Math.max(h / 2 + 4, sr.height - h / 2 - 4));
+    tip.style.left = `${Math.max(4, left)}px`;
+    tip.style.top = `${top}px`;
   }
 
   const fmtPct = (v) => `${v > 0 ? '+' : ''}${v.toFixed(2)}%`;
-  function fmtRaw(v, label) {
-    if (label === 'BTC') return `$${Math.round(v).toLocaleString('en-US')}`;
-    if (label === 'KOSPI') return v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function rawPrice(key, v) {
+    if (key === 'BTC') return `$${Math.round(v).toLocaleString('en-US')}`;
+    if (key === 'KOSPI') return v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  /* ───────────────────────── 상단 가격 차트 ───────────────────────── */
+  function clearPriceSeries() {
+    priceSeries.forEach((s) => { try { priceChart.removeSeries(s); } catch (_) { /* 이미 제거 */ } });
+    priceSeries = [];
+    priceAnchor = null;
+    tipData = { candle: new Map(), lines: new Map() };
+  }
+
+  function renderPrice() {
+    if (!priceChart) return;
+    clearPriceSeries();
+    const pct = state.mode === 'pct';
+    const multi = state.assets.length >= 2;
+
+    // 툴팁용 값 맵
+    const candleTips = new Map();
+    const lineTips = new Map();
+    if (isCandle()) {
+      const key = state.assets[0];
+      for (const b of candleData(key)) {
+        if (b.close === undefined) continue;
+        candleTips.set(b.time, { ...b, key });
+      }
+    } else {
+      for (const key of selectedAssets()) {
+        const a = ASSETS.find((x) => x.key === key);
+        const ref = seriesOf(key);
+        if (!ref) continue;
+        const { s, idx, base } = ref;
+        if (!base) continue;
+        for (const d of AXIS) {
+          const i = idx.get(d);
+          const v = i === undefined ? null : s.close[i];
+          if (v == null) continue;
+          const list = lineTips.get(d) || [];
+          list.push({ label: a ? a.label : key, value: (v / base - 1) * 100 });
+          lineTips.set(d, list);
+        }
+      }
+    }
+    tipData = { candle: candleTips, lines: lineTips };
+
+    if (isCandle()) {
+      const key = state.assets[0];
+      const a = ASSETS.find((x) => x.key === key) || { color: '#22d3ee', label: key };
+      const up = '#26a69a';
+      const down = '#ef5350';
+      const s = priceChart.addSeries(CandlestickSeries, {
+        upColor: up,
+        downColor: down,
+        borderUpColor: up,
+        borderDownColor: down,
+        wickUpColor: up,
+        wickDownColor: down,
+        borderVisible: false,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        priceFormat: priceFormatFor(key, pct),
+      });
+      s.setData(candleData(key));
+      priceSeries.push(s);
+      priceAnchor = s;
+      $('#priceTitle').textContent = `가격 · ${a.label} 캔들 (시·고·저·종)${pct ? ' · 기간 시작 = 0%' : ''}`;
+    } else {
+      for (const key of selectedAssets()) {
+        const a = ASSETS.find((x) => x.key === key);
+        if (!a) continue;
+        const s = priceChart.addSeries(LineSeries, {
+          color: a.color,
+          lineWidth: 2,
+          priceLineVisible: false,
+          lastValueVisible: multi,
+          crosshairMarkerVisible: false,
+          priceFormat: priceFormatFor(key, true),
+        });
+        s.setData(lineData(key));
+        priceSeries.push(s);
+      }
+      priceAnchor = priceSeries[priceSeries.length - 1] || null;
+      const names = selectedAssets().map((k) => (ASSETS.find((x) => x.key === k) || {}).label || k).join(' / ');
+      $('#priceTitle').textContent = `가격 · 수익률 % (${names})`;
+    }
+
+    if (priceChart.timeScale().getVisibleLogicalRange() == null) priceChart.timeScale().fitContent();
+  }
+
+  /* ───────────────────────── 하단 센티먼트 차트 ───────────────────────── */
+  function clearSentSeries() {
+    if (!sentChart) return;
+    sentLines = [];
+    if (sentSeries) {
+      try { sentChart.removeSeries(sentSeries); } catch (_) { /* 이미 제거 */ }
+    }
+    sentSeries = null;
+  }
+
+  function renderSent() {
+    if (!sentChart) return;
+    clearSentSeries();
+    const g = GAUGES.find((x) => x.key === state.gauge);
+    const real = activeRows().some((r) => r[state.gauge] != null);
+
+    sentSeries = sentChart.addSeries(AreaSeries, {
+      lineColor: g.color,
+      lineWidth: 2,
+      topColor: hexToRgba(g.color, real ? 0.3 : 0.12),
+      bottomColor: hexToRgba(g.color, 0.02),
+      priceLineVisible: false,
+      lastValueVisible: real,
+      crosshairMarkerVisible: true,
+      crosshairMarkerRadius: 4,
+      crosshairMarkerBorderColor: cssVar('--panel'),
+      priceFormat: { type: 'price', precision: 0, minMove: 1 },
+      autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+    });
+    sentSeries.setData(sentData());
+    applyBaselines();
+
+    $('#sentTitle').textContent = `센티먼트 지수 0~100 · ${g.label}`;
+    $('#sentHint').textContent = state.example
+      ? `예시(가상) ${activeRows().length}일`
+      : hasReal()
+        ? `실데이터 ${SENT.rows.length}일`
+        : '파일럿 수집 중';
+
+    if (sentChart.timeScale().getVisibleLogicalRange() == null) sentChart.timeScale().fitContent();
+  }
+
+  function applyBaselines() {
+    if (!sentSeries) return;
+    for (const line of sentLines) {
+      try { sentSeries.removePriceLine(line); } catch (_) { /* 이미 제거 */ }
+    }
+    sentLines = [];
+    const fear = cssVar('--fear');
+    const greed = cssVar('--greed');
+    const add = (price, color, lineStyle, title) => {
+      sentLines.push(sentSeries.createPriceLine({
+        price, color, lineWidth: 1, lineStyle, axisLabelVisible: true, title,
+      }));
+    };
+    if (state.bl2080) {
+      add(20, fear, LineStyle.Dashed, '공포');
+      add(80, greed, LineStyle.Dashed, '탐욕');
+    }
+    if (state.bl1090) {
+      add(10, fear, LineStyle.Dotted, '극공포');
+      add(90, greed, LineStyle.Dotted, '극탐욕');
+    }
+  }
+
+  // 공포/탐욕 구간 음영 — 차트 위에 얇은 그라디언트 오버레이
+  function updateZoneOverlay() {
+    const el = $('#zoneOverlay');
+    if (!el || !sentChart) return;
+    const f = fearThreshold();
+    const g = greedThreshold();
+    const w = sentChart.timeScale().width();
+    const axisH = sentChart.timeScale().height();
+    const total = Math.max(0, ($('#sentChart').clientHeight || 0) - axisH);
+    el.style.width = `${w}px`;
+    el.style.height = `${total}px`;
+    const fear = hexToRgba(cssVar('--fear'), 0.12);
+    const fear0 = hexToRgba(cssVar('--fear'), 0);
+    const greed = hexToRgba(cssVar('--greed'), 0.10);
+    const greed0 = hexToRgba(cssVar('--greed'), 0);
+    el.style.background = `linear-gradient(to bottom,${greed} 0%,${greed} ${100 - g}%,${greed0} ${100 - g}%,${fear0} ${100 - f}%,${fear} ${100 - f}%,${fear} 100%)`;
+  }
+
+  /* ───────────────────────── 테마 ───────────────────────── */
+  function applyTheme() {
+    if (!priceChart || !sentChart) return;
+    const grid = cssVar('--grid');
+    const muted = cssVar('--muted');
+    const border = cssVar('--border');
+    const dim = cssVar('--text-dim');
+    const opts = {
+      layout: {
+        background: { type: ColorType.Solid, color: 'transparent' },
+        textColor: muted,
+        fontFamily: getComputedStyle(document.body).fontFamily,
+        fontSize: 11,
+      },
+      grid: {
+        vertLines: { color: grid, style: LineStyle.Dotted },
+        horzLines: { color: grid, style: LineStyle.Dotted },
+      },
+      crosshair: {
+        vertLine: { color: dim, labelBackgroundColor: cssVar('--panel-2') },
+        horzLine: { color: dim, labelBackgroundColor: cssVar('--panel-2') },
+      },
+      rightPriceScale: { borderColor: border, textColor: muted },
+      timeScale: { borderColor: border, textColor: muted },
+    };
+    priceChart.applyOptions(opts);
+    sentChart.applyOptions(opts);
   }
 
   /* ───────────────────────── 전체 렌더 ───────────────────────── */
   function refresh() {
-    if (!PRICES) return;
+    if (!PRICES || !priceChart) return;
     AXIS = buildAxis();
     paintZones();
     renderGauges();
     renderBanner();
     renderStatus();
-    renderCharts();
+    renderPrice();
+    renderSent();
+    requestAnimationFrame(() => {
+      priceChart.timeScale().fitContent();
+      sentChart.timeScale().fitContent();
+      updateZoneOverlay();
+    });
+    renderLegend();
+    $('#chartNote').textContent =
+      `가격: Yahoo Finance 일별 OHLCV(지연) · ` +
+      (state.mode === 'pct' ? '기간 첫 종가 = 0%' : '선택 자산 원값') +
+      ' · ' +
+      (state.example ? '센티먼트는 예시(가상) 값' : hasReal() ? '센티먼트 실데이터' : '센티먼트 파일럿 대기');
+  }
+
+  function renderLegend() {
+    const box = $('#chartLegend');
+    box.innerHTML = '';
+    if (isCandle()) {
+      const a = ASSETS.find((x) => x.key === state.assets[0]);
+      const s = document.createElement('span');
+      s.innerHTML = `<i style="border-color:#26a69a"></i>${a ? a.label : ''} 상승봉`;
+      box.append(s);
+      const d = document.createElement('span');
+      d.innerHTML = `<i style="border-color:#ef5350"></i>하락봉`;
+      box.append(d);
+    } else {
+      for (const key of selectedAssets()) {
+        const a = ASSETS.find((x) => x.key === key);
+        if (!a) continue;
+        const s = document.createElement('span');
+        s.innerHTML = `<i style="border-color:${a.color}"></i>${a.label}`;
+        box.append(s);
+      }
+    }
+    const g = GAUGES.find((x) => x.key === state.gauge);
+    const s = document.createElement('span');
+    s.innerHTML = `<i style="border-color:${g.color};${state.example ? 'border-top-style:dashed' : ''}"></i>${g.label} 지수${state.example ? ' (예시)' : ''}`;
+    box.append(s);
+    const fear = cssVar('--fear');
+    const greed = cssVar('--greed');
+    if (state.bl2080) {
+      const b = document.createElement('span');
+      b.innerHTML = `<i style="border-color:${fear};border-top-style:dashed"></i>20/80`;
+      box.append(b);
+    }
+    if (state.bl1090) {
+      const b = document.createElement('span');
+      b.innerHTML = `<i style="border-color:${greed};border-top-style:dotted"></i>10/90`;
+      box.append(b);
+    }
   }
 
   /* ───────────────────────── 이벤트 ───────────────────────── */
@@ -811,7 +947,7 @@
     $('#periodSeg').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-period]');
       if (!b) return;
-      state.period = Number(b.dataset.period);
+      state.period = b.dataset.period === 'all' ? 'all' : Number(b.dataset.period);
       [...$('#periodSeg').children].forEach((c) => c.classList.toggle('active', c === b));
       refresh();
     });
@@ -821,7 +957,6 @@
       if (!b) return;
       state.mode = b.dataset.mode;
       if (state.mode === 'raw' && state.assets.length > 1) state.assets = [state.assets[0]];
-      [...$('#priceModeSeg').children].forEach((c) => c.classList.toggle('active', c === b));
       syncChips();
       refresh();
     });
@@ -843,12 +978,12 @@
       document.documentElement.dataset.theme = next;
       try { localStorage.setItem('xsent-theme', next); } catch (_) { /* private mode */ }
       paintZones();
+      applyTheme();
       refresh();
     });
 
     window.addEventListener('resize', () => {
-      if (priceChart) priceChart.resize();
-      if (sentChart) sentChart.resize();
+      requestAnimationFrame(updateZoneOverlay);
     });
   }
 
@@ -875,13 +1010,14 @@
       return;
     }
 
-    if (typeof Chart === 'undefined') {
+    if (!createChart) {
       $('#bannerTitle').textContent = '차트 라이브러리를 불러오지 못했습니다';
-      $('#bannerText').textContent = '네트워크에서 Chart.js CDN 접근이 차단된 것 같습니다. 새로고침하거나 다른 네트워크에서 열어보세요.';
+      $('#bannerText').textContent = 'TradingView Lightweight Charts 번들(assets/lightweight-charts.standalone.production.js)을 찾지 못했습니다. 새로고침하거나 번들 파일을 확인해 주세요.';
       return;
     }
 
     EXAMPLE = makeExample();
+    initCharts();
     buildChips();
 
     if (hasReal()) {
@@ -889,6 +1025,7 @@
       $('#exampleBtn2').hidden = true;
     }
 
+    applyTheme();
     refresh();
   }
 

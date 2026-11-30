@@ -136,7 +136,7 @@ html[data-theme="light"] .ico-moon{display:none}
 }
 .tag.live{color:#34c38f;border-color:rgba(52,195,143,.3);background:rgba(52,195,143,.08)}
 .tag.example{color:#8b93ff;border-color:rgba(139,147,255,.32);background:rgba(139,147,255,.08)}
-.gauge-wrap{position:relative;display:flex;justify-content:center;margin:8px 0 2px}
+.gauge-wrap{position:relative;display:flex;justify-content:center;margin:8px 0 2px;padding-bottom:22px}
 .gauge{width:100%;max-width:168px;height:auto;display:block;overflow:visible}
 .g-track{fill:none;stroke:var(--grid);stroke-width:9;stroke-linecap:round}
 .g-fear,.g-greed{fill:none;stroke-width:9;stroke-linecap:butt}
@@ -149,8 +149,8 @@ html[data-theme="light"] .ico-moon{display:none}
 }
 .g-hub{fill:var(--panel);stroke:var(--text);stroke-width:2}
 .gauge-value{
-  position:absolute;left:0;right:0;bottom:2px;text-align:center;
-  font-family:var(--mono);font-size:26px;font-weight:700;letter-spacing:-.03em;
+  position:absolute;left:0;right:0;bottom:0;text-align:center;
+  font-family:var(--mono);font-size:24px;font-weight:700;letter-spacing:-.03em;
   font-variant-numeric:tabular-nums;line-height:1;
 }
 .gauge-value span{transition:color .2s}
@@ -208,6 +208,8 @@ html[data-theme="light"] .seg button.active{background:#fff;box-shadow:0 1px 2px
 .canvas-wrap{position:relative;height:318px}
 .chart-block-sent .canvas-wrap{height:186px}
 canvas{display:block;width:100%!important;height:100%!important}
+.tv-chart{position:relative;width:100%;height:100%}
+.zone-overlay{position:absolute;left:0;top:0;z-index:2;pointer-events:none;border-radius:2px}
 .empty-overlay{
   position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:4px;text-align:center;background:color-mix(in srgb,var(--panel) 72%,transparent);
@@ -253,6 +255,8 @@ canvas{display:block;width:100%!important;height:100%!important}
 }
 .foot{margin-top:22px;font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .foot p{max-width:840px}
+.foot a{color:var(--text-dim);text-decoration:none;border-bottom:1px dotted var(--border)}
+.foot a:hover{color:var(--text)}
 
 @media (max-width:1040px){
   .gauges{grid-template-columns:repeat(2,1fr)}

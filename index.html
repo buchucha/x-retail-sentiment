@@ -36,7 +36,7 @@
     <div class="banner-icon" aria-hidden="true">!</div>
     <div class="banner-body">
       <strong id="bannerTitle">센티먼트 지수는 아직 실제 데이터가 아닙니다</strong>
-      <p id="bannerText">비루(<span class="mono">@bilu6</span>) 협업으로 최근 2주치 300건 파일럿을 수집·라벨링하는 중입니다. 지금 이 화면의 가격 차트는 실데이터이고, 센티먼트 영역은 <b>대기 상태</b>입니다.</p>
+      <p id="bannerText">비루(<span class="mono">@bilu6</span>) 협업으로 최근 30일치 댓글 표본을 수집·라벨링한 실데이터입니다.</p>
     </div>
     <button id="exampleBtn" class="ghost-btn" type="button">예시 데이터로 미리보기</button>
   </div>
@@ -115,14 +115,15 @@
           <button type="button" data-period="14">2주</button>
           <button type="button" data-period="30">1개월</button>
           <button type="button" data-period="90" class="active">3개월</button>
+          <button type="button" data-period="all">전체</button>
         </div>
       </div>
 
       <div class="tb-group">
         <span class="tb-label">가격</span>
         <div class="seg" id="priceModeSeg" role="group" aria-label="가격 표시 방식">
-          <button type="button" data-mode="pct" class="active">수익률 %</button>
-          <button type="button" data-mode="raw">원값</button>
+          <button type="button" data-mode="raw" class="active">캔들(원값)</button>
+          <button type="button" data-mode="pct">수익률 %</button>
         </div>
       </div>
 
@@ -152,7 +153,7 @@
           <span class="chart-title" id="priceTitle">가격 · 수익률 %</span>
           <span class="chart-hint" id="priceHint">기간 시작 = 0%</span>
         </div>
-        <div class="canvas-wrap"><canvas id="priceChart" role="img" aria-label="자산 가격 차트"></canvas></div>
+        <div class="canvas-wrap tv-wrap"><div id="priceChart" class="tv-chart" role="img" aria-label="자산 가격 차트"></div></div>
       </div>
 
       <div class="chart-block chart-block-sent">
@@ -160,8 +161,9 @@
           <span class="chart-title" id="sentTitle">센티먼트 지수 (0~100)</span>
           <span class="chart-hint" id="sentHint">파일럿 수집 중</span>
         </div>
-        <div class="canvas-wrap">
-          <canvas id="sentChart" role="img" aria-label="센티먼트 지수 차트"></canvas>
+        <div class="canvas-wrap tv-wrap">
+          <div id="sentChart" class="tv-chart" role="img" aria-label="센티먼트 지수 차트"></div>
+          <div class="zone-overlay" id="zoneOverlay" aria-hidden="true"></div>
           <div class="empty-overlay" id="sentEmpty">
             <p class="empty-title">센티먼트 시계열이 아직 없어</p>
             <p class="empty-desc">2주치 300건 파일럿 라벨링이 끝나면 <span class="mono">data/sentiment.json</span> 하나만 올리면 여기에 바로 그려집니다.</p>
@@ -172,7 +174,7 @@
       <div class="crosshair-tip" id="tip" hidden></div>
     </div>
 
-    <p class="chart-note" id="chartNote">가격 출처: Yahoo Finance 일별 종가 · 센티먼트: 파일럿 수집 대기</p>
+    <p class="chart-note" id="chartNote">가격: Yahoo Finance 일별 OHLCV(지연) · 센티먼트: X 공개 댓글 라벨링</p>
   </section>
 
   <section class="grid-2">
@@ -234,18 +236,13 @@
   </section>
 
   <footer class="foot">
-    <p>가격: Yahoo Finance 일별 종가 (지연 데이터) · 센티먼트: X 공개 댓글 라벨링 · 투자 판단의 근거로 단독 사용하지 마세요.</p>
-    <p class="muted" id="footVersion">v1.0</p>
+    <p>가격: Yahoo Finance 일별 OHLCV (지연 데이터) · 센티먼트: X 공개 댓글 라벨링 · 투자 판단의 근거로 단독 사용하지 마세요.<br />
+      차트: <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> © TradingView, Inc. — Apache License 2.0 (<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">LICENSE</a>)</p>
+    <p class="muted" id="footVersion">v1.1</p>
   </footer>
 </div>
 
-<script src="assets/chart.umd.min.js"></script>
-<script>
-  // 로컬 번들이 없을 때만 CDN으로 대체 (오프라인·CDN 장애 대비)
-  if (typeof Chart === 'undefined') {
-    document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"><\/script>');
-  }
-</script>
+<script src="assets/lightweight-charts.standalone.production.js"></script>
 <script src="assets/app.js"></script>
 </body>
 </html>

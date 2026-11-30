@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""QQQ / SPY / KOSPI / BTC 일별 종가를 Yahoo Finance에서 받아 data/prices.json 으로 저장.
+"""QQQ / SPY / KOSPI / BTC 일별 OHLCV를 Yahoo Finance에서 받아 data/prices.json 으로 저장.
 
 정적 호스팅(GitHub Pages)에서 CORS 없이 쓰기 위해, 브라우저가 아니라 이 스크립트가
 데이터를 미리 받아 JSON 파일로 커밋한다.
+
+저장 구조(자산별):
+    dates[]  : YYYY-MM-DD
+    open[] high[] low[] close[] : float (같은 인덱스)
+    volume[] : int
+    close[]  : 기존 버전과 호환용으로 유지 (캔들 없이 선만 그리는 소비자 대비)
 
 사용법:
     python3 scripts/fetch_prices.py            # 기본 6개월
@@ -71,35 +77,42 @@ def yahoo_chart(symbol: str, rng: str) -> dict:
     raise RuntimeError(f"{symbol}: {last_err}")
 
 
-def parse_series(payload: dict, tz_name: str) -> tuple[list[str], list[float]]:
+def parse_series(payload: dict) -> list[dict]:
+    """일별 OHLCV 봉 리스트를 날짜 오름차순으로 반환한다."""
     result = payload["chart"]["result"][0]
     stamps = result.get("timestamp") or []
     quote = result["indicators"]["quote"][0]
-    closes = quote.get("close") or []
-    adj = (result["indicators"].get("adjclose") or [{}])[0].get("adjclose")
+    cols = {k: quote.get(k) or [] for k in ("open", "high", "low", "close", "volume")}
+    adj = (result["indicators"].get("adjclose") or [{}])[0].get("adjclose") or []
 
-    dates: list[str] = []
-    values: list[float] = []
+    bars: dict[str, dict] = {}
     for i, ts in enumerate(stamps):
-        raw = None
-        if i < len(closes) and closes[i] is not None:
-            raw = closes[i]
-        elif adj and i < len(adj) and adj[i] is not None:
-            raw = adj[i]
-        if raw is None:
+        close = cols["close"][i] if i < len(cols["close"]) else None
+        if close is None and i < len(adj):
+            close = adj[i]
+        if close is None:
             continue
+
+        def pick(name: str, fallback: float) -> float:
+            arr = cols[name]
+            v = arr[i] if i < len(arr) else None
+            return float(v) if v is not None else fallback
+
+        close_f = float(close)
         # 야후 timestamp는 해당 거래소 세션의 UTC 시각이다. 날짜 라벨은 거래소 현지 날짜를 쓴다.
         # (한국장 09:00 KST = 00:00 UTC → 그대로 UTC date가 현지 날짜와 같다)
         day = dt.datetime.fromtimestamp(ts, tz=dt.timezone.utc).strftime("%Y-%m-%d")
-        dates.append(day)
-        values.append(round(float(raw), 4))
+        vol = cols["volume"][i] if i < len(cols["volume"]) else None
+        bars[day] = {
+            "date": day,
+            "open": round(pick("open", close_f), 4),
+            "high": round(pick("high", close_f), 4),
+            "low": round(pick("low", close_f), 4),
+            "close": round(close_f, 4),
+            "volume": int(vol) if vol else 0,
+        }
 
-    # 중복 날짜는 마지막 값만 남긴다.
-    dedup: dict[str, float] = {}
-    for d, v in zip(dates, values):
-        dedup[d] = v
-    ordered = sorted(dedup.items())
-    return [d for d, _ in ordered], [v for _, v in ordered]
+    return [bars[d] for d in sorted(bars)]
 
 
 def main() -> int:
@@ -109,7 +122,7 @@ def main() -> int:
 
     out: dict = {
         "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "source": "Yahoo Finance chart API v8 (interval=1d, close)",
+        "source": "Yahoo Finance chart API v8 (interval=1d, OHLCV)",
         "range": args.range,
         "series": {},
     }
@@ -118,20 +131,27 @@ def main() -> int:
     for key, symbol, name, currency in SERIES:
         try:
             payload = yahoo_chart(symbol, args.range)
-            dates, closes = parse_series(payload, "utc")
-            if not dates:
+            bars = parse_series(payload)
+            if not bars:
                 raise RuntimeError("no bars")
             out["series"][key] = {
                 "symbol": symbol,
                 "name": name,
                 "currency": currency,
-                "dates": dates,
-                "close": closes,
-                "last_date": dates[-1],
-                "last_close": closes[-1],
-                "bars": len(dates),
+                "dates": [b["date"] for b in bars],
+                "open": [b["open"] for b in bars],
+                "high": [b["high"] for b in bars],
+                "low": [b["low"] for b in bars],
+                "close": [b["close"] for b in bars],
+                "volume": [b["volume"] for b in bars],
+                "last_date": bars[-1]["date"],
+                "last_close": bars[-1]["close"],
+                "bars": len(bars),
             }
-            print(f"  {key:6s} {len(dates):4d} bars  last {dates[-1]}  {closes[-1]}")
+            print(
+                f"  {key:6s} {len(bars):4d} bars  last {bars[-1]['date']}  "
+                f"O {bars[-1]['open']} H {bars[-1]['high']} L {bars[-1]['low']} C {bars[-1]['close']} V {bars[-1]['volume']}"
+            )
             time.sleep(2.0)
         except Exception as exc:  # noqa: BLE001
             failed.append(f"{key}: {exc}")
@@ -145,7 +165,7 @@ def main() -> int:
     if OUT.exists() and failed:
         try:
             prev = json.loads(OUT.read_text(encoding="utf-8"))
-            for key in ("QQQ", "SPY", "KOSPI", "BTC"):
+            for key, _symbol, _name, _cur in SERIES:
                 if key not in out["series"] and key in prev.get("series", {}):
                     out["series"][key] = prev["series"][key]
                     print(f"  {key:6s} kept previous ({prev['series'][key]['last_date']})")
