@@ -79,6 +79,9 @@
   const addDays = (d, n) => new Date(parseDay(d) + n * DAY).toISOString().slice(0, 10);
   const mmdd = (d) => `${d.slice(5, 7)}.${d.slice(8, 10)}`;
   const ymd = (d) => d.replace(/-/g, '.');
+  const WD = ['일', '월', '화', '수', '목', '금', '토'];
+  const wd = (d) => WD[new Date(parseDay(d)).getUTCDay()];   // 2026-10-20 → 화
+  const ymdWd = (d) => `${ymd(d)} (${wd(d)})`;               // 2026.10.20 (화)
 
   // Lightweight Charts 가 돌려주는 time(BusinessDay | string | timestamp)을 YYYY-MM-DD 로
   function timeKey(t) {
@@ -226,8 +229,14 @@
 
     const buckets = new Map();
     const bucketOf = new Map();
+    const isWeekday = (d) => {
+      const w = new Date(parseDay(d)).getUTCDay();
+      return w !== 0 && w !== 6;
+    };
     for (const g of groups.values()) {
-      const anchor = g.dates[0];               // 그 주/월의 첫 거래일
+      // 차트의 time = 그 주/월의 첫 거래일(평일 중 가운데). 1일·월요일이 주말이면 그 다음 평일을 쓴다.
+      // (BTC 처럼 주말에도 거래되는 종목 때문에 축이 토·일로 밀리는 것을 막는다)
+      const anchor = g.dates.find(isWeekday) || g.dates[0];
       buckets.set(anchor, {
         key: g.key,
         from: g.dates[0],
@@ -726,7 +735,7 @@
         locale: 'ko-KR',
         timeFormatter: (time) => {
           const d = timeKey(time);
-          return d ? ymd(d) : '';
+          return d ? ymdWd(d) : '';        // 십자선 날짜 라벨: 2026.10.20 (화)
         },
       },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -794,12 +803,12 @@
     return r && r[state.gauge] != null ? r[state.gauge] : null;
   }
 
-  // 툴팁 날짜 머리 — 주봉/월봉은 묶인 기간을 보여준다
+  // 툴팁 날짜 머리 — 날짜 옆에 요일을 함께, 주봉/월봉은 묶인 기간을 보여준다
   function tipHeader(key) {
-    const b = BUCKETS.get(key);
-    if (state.timeframe === 'D' || !b) return ymd(key);
-    if (state.timeframe === 'W') return `${ymd(b.from)} ~ ${ymd(b.to).slice(5)}`;
-    return ymd(b.from).slice(0, 7);
+    const bucket = BUCKETS.get(key);
+    if (state.timeframe === 'D' || !bucket) return ymdWd(key);
+    if (state.timeframe === 'W') return `${ymdWd(bucket.from)} ~ ${mmdd(bucket.to)} (${wd(bucket.to)})`;
+    return ymdWd(bucket.from);
   }
 
   function tipSub(key) {
@@ -1099,6 +1108,7 @@
   function refresh() {
     if (!PRICES || !priceChart) return;
     prepareData();
+    $('#tip').hidden = true;      // 주기·기간을 바꾸면 이전 툴팁이 남지 않게
     paintZones();
     renderGauges();
     renderBanner();
