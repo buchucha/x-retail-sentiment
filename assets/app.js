@@ -563,7 +563,13 @@
           return `${Number(m)}.${Number(day)}`;
         },
       },
-      localization: { locale: 'ko-KR' },
+      localization: {
+        locale: 'ko-KR',
+        timeFormatter: (time) => {
+          const d = timeKey(time);
+          return d ? ymd(d) : '';
+        },
+      },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
     };
