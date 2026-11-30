@@ -552,7 +552,7 @@
         barSpacing: 7,
         minBarSpacing: 0.4,
         fixLeftEdge: true,
-        fixRightEdge: true,
+        fixRightEdge: false,
         tickMarkFormatter: (time, type) => {
           const d = timeKey(time);
           if (!d) return '';
@@ -584,6 +584,8 @@
     let lock = 0;
     const mirror = (from, to) => (range) => {
       if (!range || performance.now() < lock) return;
+      const cur = to.timeScale().getVisibleLogicalRange();
+      if (cur && Math.abs(cur.from - range.from) < 0.01 && Math.abs(cur.to - range.to) < 0.01) return;
       lock = performance.now() + 40;
       try { to.timeScale().setVisibleLogicalRange(range); } catch (_) { /* 범위 밖 */ }
     };
@@ -775,7 +777,7 @@
       $('#priceTitle').textContent = `가격 · 수익률 % (${names})`;
     }
 
-    if (priceChart.timeScale().getVisibleLogicalRange() == null) priceChart.timeScale().fitContent();
+    if (priceChart.timeScale().getVisibleLogicalRange() == null) applyFullRange();
   }
 
   /* ───────────────────────── 하단 센티먼트 차트 ───────────────────────── */
@@ -817,7 +819,7 @@
         ? `실데이터 ${SENT.rows.length}일`
         : '파일럿 수집 중';
 
-    if (sentChart.timeScale().getVisibleLogicalRange() == null) sentChart.timeScale().fitContent();
+    if (sentChart.timeScale().getVisibleLogicalRange() == null) applyFullRange();
   }
 
   function applyBaselines() {
@@ -891,6 +893,14 @@
   }
 
   /* ───────────────────────── 전체 렌더 ───────────────────────── */
+  function applyFullRange() {
+    const n = AXIS.length;
+    if (!n) return;
+    const range = { from: -0.5, to: n - 0.5 };
+    try { priceChart.timeScale().setVisibleLogicalRange(range); } catch (_) { /* 클램프 */ }
+    try { sentChart.timeScale().setVisibleLogicalRange(range); } catch (_) { /* 클램프 */ }
+  }
+
   function refresh() {
     if (!PRICES || !priceChart) return;
     AXIS = buildAxis();
@@ -901,8 +911,7 @@
     renderPrice();
     renderSent();
     requestAnimationFrame(() => {
-      priceChart.timeScale().fitContent();
-      sentChart.timeScale().fitContent();
+      applyFullRange();
       updateZoneOverlay();
     });
     renderLegend();
