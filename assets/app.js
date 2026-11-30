@@ -13,7 +13,7 @@
   const LWC = window.LightweightCharts;
   const {
     createChart, CandlestickSeries, LineSeries, AreaSeries,
-    CrosshairMode, LineStyle, ColorType,
+    CrosshairMode, LineStyle, ColorType, TickMarkType,
   } = LWC || {};
 
   /* ───────────────────────── 상수 ───────────────────────── */
@@ -553,6 +553,15 @@
         minBarSpacing: 0.4,
         fixLeftEdge: true,
         fixRightEdge: true,
+        tickMarkFormatter: (time, type) => {
+          const d = timeKey(time);
+          if (!d) return '';
+          const [y, m, day] = d.split('-');
+          if (type === TickMarkType.Year) return y;
+          if (type === TickMarkType.Month) return `${Number(m)}월`;
+          if (type === TickMarkType.DayOfMonth) return `${Number(day)}일`;
+          return `${Number(m)}.${Number(day)}`;
+        },
       },
       localization: { locale: 'ko-KR' },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -1019,6 +1028,9 @@
     EXAMPLE = makeExample();
     initCharts();
     buildChips();
+
+    // 상태 확인용 읽기 전용 핸들(콘솔 없이 검증할 때 사용)
+    window.__xsent = { state, charts: () => ({ priceChart, sentChart }) };
 
     if (hasReal()) {
       state.example = false;
