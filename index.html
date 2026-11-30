@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="assets/styles.css" />
 </head>
 <body>
+<noscript><p style="margin:0;padding:14px 20px;background:#3a2a10;color:#ffd27a">이 대시보드는 JavaScript가 필요합니다. 브라우저에서 스크립트를 허용한 뒤 새로고침해 주세요.</p></noscript>
 <div class="app">
 
   <header class="topbar">
@@ -238,7 +239,13 @@
   </footer>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/chart.umd.min.js"></script>
+<script>
+  // 로컬 번들이 없을 때만 CDN으로 대체 (오프라인·CDN 장애 대비)
+  if (typeof Chart === 'undefined') {
+    document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"><\/script>');
+  }
+</script>
 <script src="assets/app.js"></script>
 </body>
 </html>

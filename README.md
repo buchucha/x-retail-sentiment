@@ -70,9 +70,10 @@ Yahoo Finance 일별 종가를 받아 `data/prices.json`을 다시 씁니다. �
 ## 파일 구조
 
 ```
-index.html            화면
-assets/styles.css     스타일(다크/라이트)
-assets/app.js         데이터 로딩·차트
+index.html              화면
+assets/styles.css       스타일(다크/라이트)
+assets/app.js           데이터 로딩·차트
+assets/chart.umd.min.js Chart.js 4.4.1 (MIT, CDN 없이 동작하도록 번들)
 data/prices.json      가격(스크립트 생성)
 data/sentiment.json   센티먼트(수동/파이프라인 갱신)
 scripts/fetch_prices.py
