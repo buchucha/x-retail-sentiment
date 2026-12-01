@@ -106,6 +106,148 @@
     }
   }
 
+  /* ─────────────── Google Sheets 연동 (data/sheets_registry.json) ───────────────
+   * 월별 워크북의 '일별_지수' 탭을 공개 CSV(gviz)로 병렬로 읽어, 유효표본 > 0 인
+   * 날짜만 data/sentiment.json 위에 덮어쓴다. 시트가 비었거나(라벨링 전) 네트워크·
+   * CSV 해석이 실패하면 조용히 넘어가고 기존 sentiment.json 만으로 그린다.
+   */
+  const SHEETS_REGISTRY_URL = 'data/sheets_registry.json';
+  const SHEET_STATE = { months: 0, loaded: 0, days: 0, added: 0, updated: 0, failed: [], note: '' };
+  let userToggledExample = false;
+
+  // RFC4180에 가까운 최소 CSV 파서 (따옴표·줄바꿈 포함 셀 처리)
+  function parseCSV(text) {
+    const rows = [];
+    let row = [], field = '', inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false;
+        } else field += c;
+      } else if (c === '"') {
+        inQuotes = true;
+      } else if (c === ',') {
+        row.push(field); field = '';
+      } else if (c === '\n') {
+        row.push(field); rows.push(row); row = []; field = '';
+      } else if (c !== '\r') {
+        field += c;
+      }
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows;
+  }
+
+  function sheetCsvUrl(reg, m) {
+    const tpl = (reg && reg.csv_url_template) ||
+      'https://docs.google.com/spreadsheets/d/{spreadsheet_id}/gviz/tq?tqx=out:csv&sheet={sheet_tab}';
+    return tpl
+      .replace('{spreadsheet_id}', m.spreadsheet_id)
+      .replace('{sheet_tab}', encodeURIComponent((reg && reg.sheet_tab) || '일별_지수'));
+  }
+
+  // '일별_지수' CSV → 지수 행. 유효표본이 0인 날(= 아직 라벨링 전)은 버린다.
+  function rowsFromSheetCsv(text) {
+    const table = parseCSV(text);
+    if (table.length < 2) return [];
+    const head = table[0].map((h) => String(h || '').trim());
+    const col = (name) => head.indexOf(name);
+    const iDate = col('날짜(KST)'), iValid = col('유효표본');
+    if (iDate < 0 || iValid < 0) return [];
+    const iTotal = col('총수집'), iNoise = col('노이즈');
+    const iComp = col('종합지수'), iUs = col('미장지수'), iKr = col('국장지수'), iBtc = col('크립토지수');
+
+    const out = [];
+    for (let r = 1; r < table.length; r++) {
+      const row = table[r];
+      if (!row || !row.length) continue;
+      const date = String(row[iDate] || '').trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const valid = num(row[iValid]);
+      if (valid == null || valid <= 0) continue;            // 값 없는 날은 무시
+      const at = (i) => (i >= 0 ? num(row[i]) : null);
+      const us = at(iUs), kr = at(iKr), btc = at(iBtc);
+      if (us == null && kr == null && btc == null) continue;
+      const total = at(iTotal), noise = at(iNoise);
+      out.push({
+        date,
+        composite: at(iComp),
+        us, kr, btc,
+        sample_count: valid,
+        volume_flag: false,
+        note: `구글시트 연동 · 유효표본 ${valid}건` + (total != null ? ` (총수집 ${total} / 노이즈 ${noise ?? 0})` : ''),
+        origin: 'sheet',
+      });
+    }
+    return out;
+  }
+
+  // 시트 행을 기존 시계열 위에 덮어쓴다 — 비어 있는 값은 기존 값을 유지
+  function mergeSentimentRows(baseRows, sheetRows) {
+    const byDate = new Map(baseRows.map((r) => [r.date, r]));
+    let added = 0, updated = 0;
+    for (const r of sheetRows) {
+      const prev = byDate.get(r.date);
+      if (!prev) { byDate.set(r.date, r); added++; continue; }
+      const next = { ...prev };
+      for (const k of ['composite', 'us', 'kr', 'btc']) if (r[k] != null) next[k] = r[k];
+      next.sample_count = r.sample_count != null ? r.sample_count : prev.sample_count;
+      next.note = r.note || prev.note;
+      byDate.set(r.date, next);
+      updated++;
+    }
+    return { rows: [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)), added, updated };
+  }
+
+  async function loadSheetRows() {
+    const reg = await loadJSON(SHEETS_REGISTRY_URL);
+    if (!reg) { SHEET_STATE.note = 'registry 없음'; return []; }
+    const months = Array.isArray(reg) ? reg : (reg.months || []);
+    SHEET_STATE.months = months.length;
+    const got = await Promise.all(months.map(async (m) => {
+      if (!m || !m.spreadsheet_id) return null;
+      try {
+        const res = await fetch(sheetCsvUrl(reg, m), { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rows = rowsFromSheetCsv(await res.text());
+        SHEET_STATE.loaded++;
+        return rows;
+      } catch (err) {
+        SHEET_STATE.failed.push(m.month || m.spreadsheet_id);
+        console.warn('[dashboard] 시트 CSV 불러오기 실패:', m.month || m.spreadsheet_id, err);
+        return null;
+      }
+    }));
+    return got.filter(Boolean).flat();
+  }
+
+  async function applySheets() {
+    let rows = [];
+    try {
+      rows = await loadSheetRows();
+    } catch (err) {
+      console.warn('[dashboard] 시트 연동 건너뜀:', err);
+      return;
+    }
+    if (!rows.length) {
+      console.info(`[dashboard] 시트 연동: ${SHEET_STATE.loaded}/${SHEET_STATE.months}개월 읽음 · 라벨링된 날 0일 (기존 데이터 유지)`);
+      renderStatus();
+      return;
+    }
+    const merged = mergeSentimentRows(SENT.rows, rows);
+    SHEET_STATE.days = rows.length;
+    SHEET_STATE.added = merged.added;
+    SHEET_STATE.updated = merged.updated;
+    SENT = { rows: merged.rows, meta: { ...SENT.meta, sheets_merged: rows.length } };
+    if (hasReal() && state.example && !userToggledExample) {
+      state.example = false;
+      $('#exampleBtn2').hidden = true;
+    }
+    console.info(`[dashboard] 시트 연동: ${SHEET_STATE.loaded}/${SHEET_STATE.months}개월 읽음 · 유효 ${rows.length}일 (신규 ${merged.added} / 갱신 ${merged.updated})`);
+    refresh();
+  }
+
   function num(v) {
     if (v === null || v === undefined || v === '') return null;
     const n = Number(v);
@@ -466,7 +608,8 @@
       const last = rows[rows.length - 1];
       $('#bannerTitle').textContent = `실데이터 표시 중 · 최근 ${rows.length}일`;
       $('#bannerText').innerHTML =
-        `${ymd(rows[0].date)} ~ ${ymd(last.date)} · 댓글 표본 합계 ${sumSamples(rows)}건 · 마지막 갱신 ${fmtMetaTime(SENT.meta.updated_at)}`;
+        `${ymd(rows[0].date)} ~ ${ymd(last.date)} · 댓글 표본 합계 ${sumSamples(rows)}건 · 마지막 갱신 ${fmtMetaTime(SENT.meta.updated_at)}` +
+        (SHEET_STATE.days ? ` · 구글시트 ${SHEET_STATE.loaded}개월 연동(유효 ${SHEET_STATE.days}일 반영)` : '');
       btn.hidden = true;
     } else {
       banner.classList.add('banner-pending');
@@ -501,7 +644,10 @@
 
     if (hasReal()) {
       const rows = SENT.rows;
-      $('#sentStatus').textContent = `실데이터 ${rows.length}일 · ${ymd(rows[0].date)} ~ ${ymd(rows[rows.length - 1].date)}`;
+      const sheetNote = SHEET_STATE.days
+        ? ` · 시트 ${SHEET_STATE.loaded}개월 중 유효 ${SHEET_STATE.days}일 병합`
+        : (SHEET_STATE.months ? ' · 시트 연동 대기(라벨링 전)' : '');
+      $('#sentStatus').textContent = `실데이터 ${rows.length}일 · ${ymd(rows[0].date)} ~ ${ymd(rows[rows.length - 1].date)}${sheetNote}`;
     } else if (state.example) {
       $('#sentStatus').textContent = `예시(가상) ${EXAMPLE.length}일 · 실제 라벨링 결과 아님`;
     } else {
@@ -1207,6 +1353,7 @@
     $('#bl1090').addEventListener('change', (e) => { state.bl1090 = e.target.checked; refresh(); });
 
     const toggleExample = () => {
+      userToggledExample = true;
       state.example = !state.example;
       $('#exampleBtn2').textContent = state.example ? '예시 데이터 끄기' : '예시 데이터로 모양 미리보기';
       refresh();
@@ -1266,6 +1413,7 @@
     window.__xsent = {
       state,
       charts: () => ({ priceChart, sentChart }),
+      sheets: () => ({ ...SHEET_STATE, failed: SHEET_STATE.failed.slice() }),
       data: () => ({
         timeframe: state.timeframe,
         period: state.period,
@@ -1284,6 +1432,9 @@
 
     applyTheme();
     refresh();
+
+    // 월별 Google Sheets('일별_지수') 자동 병합 — 늦게 도착해도 위 렌더링은 그대로 둔다
+    applySheets();
   }
 
   boot();

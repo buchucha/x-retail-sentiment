@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-01T10:51:12+09:00",
+  "folder_url": "https://drive.google.com/drive/folders/1gjtCxAJNQjcajOIfwPyDG6GayYlo1kzi",
+  "sheet_tab": "일별_지수",
+  "csv_url_template": "https://docs.google.com/spreadsheets/d/{spreadsheet_id}/gviz/tq?tqx=out:csv&sheet={sheet_tab}",
+  "columns": {
+    "date": "날짜(KST)",
+    "total": "총수집",
+    "noise": "노이즈",
+    "valid": "유효표본",
+    "strong": "강세",
+    "weak": "약세",
+    "neutral": "중립",
+    "us": "미장지수",
+    "kr": "국장지수",
+    "btc": "크립토지수",
+    "composite": "종합지수"
+  },
+  "rule": "유효표본 > 0 인 날짜만 data/sentiment.json 위에 덮어쓴다. 0건인 날은 무시한다.",
+  "months": [
+    {
+      "month": "2025-12",
+      "title": "X센티먼트_2025-12_수집및분류",
+      "spreadsheet_id": "1_lgSci3KK1X2DQGCkMkUxsBM5K2xRIEpn3dlpFcEEcY",
+      "daily_gid": 598140711,
+      "days": 31,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1_lgSci3KK1X2DQGCkMkUxsBM5K2xRIEpn3dlpFcEEcY/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1_lgSci3KK1X2DQGCkMkUxsBM5K2xRIEpn3dlpFcEEcY/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-01",
+      "title": "X센티먼트_2026-01_수집및분류",
+      "spreadsheet_id": "1HaLM002JSZA5KXkVlQgiEugrvX1uO0_nxpERRsuY740",
+      "daily_gid": 598140711,
+      "days": 31,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1HaLM002JSZA5KXkVlQgiEugrvX1uO0_nxpERRsuY740/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1HaLM002JSZA5KXkVlQgiEugrvX1uO0_nxpERRsuY740/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-02",
+      "title": "X센티먼트_2026-02_수집및분류",
+      "spreadsheet_id": "11CnvRULEFl4rgPeuKFT8B3uXqHi7MbMNlyfW75Lc1iE",
+      "daily_gid": 598140711,
+      "days": 28,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/11CnvRULEFl4rgPeuKFT8B3uXqHi7MbMNlyfW75Lc1iE/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/11CnvRULEFl4rgPeuKFT8B3uXqHi7MbMNlyfW75Lc1iE/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-03",
+      "title": "X센티먼트_2026-03_수집및분류",
+      "spreadsheet_id": "1OEnCQ5oLjhlKPxRIDHQWkGQoLc7V4APmRxq00m_jkk4",
+      "daily_gid": 598140711,
+      "days": 31,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1OEnCQ5oLjhlKPxRIDHQWkGQoLc7V4APmRxq00m_jkk4/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1OEnCQ5oLjhlKPxRIDHQWkGQoLc7V4APmRxq00m_jkk4/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-04",
+      "title": "X센티먼트_2026-04_수집및분류",
+      "spreadsheet_id": "1n38ZUESScOrgGJFybrIi0Ow7IqTOvwOpxQPFtYa7qXU",
+      "daily_gid": 598140711,
+      "days": 30,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1n38ZUESScOrgGJFybrIi0Ow7IqTOvwOpxQPFtYa7qXU/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1n38ZUESScOrgGJFybrIi0Ow7IqTOvwOpxQPFtYa7qXU/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-05",
+      "title": "X센티먼트_2026-05_수집및분류",
+      "spreadsheet_id": "1NVihqH7eugUvqa6PfCQEEwwTb6kBG1PbW3ju71Y3Nsc",
+      "daily_gid": 598140711,
+      "days": 31,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1NVihqH7eugUvqa6PfCQEEwwTb6kBG1PbW3ju71Y3Nsc/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1NVihqH7eugUvqa6PfCQEEwwTb6kBG1PbW3ju71Y3Nsc/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-06",
+      "title": "X센티먼트_2026-06_수집및분류",
+      "spreadsheet_id": "1Xk2L6Q68E5hyU2YW0jYY2Hw7w4nUTgwZypFDgiC0D5A",
+      "daily_gid": 598140711,
+      "days": 30,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1Xk2L6Q68E5hyU2YW0jYY2Hw7w4nUTgwZypFDgiC0D5A/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1Xk2L6Q68E5hyU2YW0jYY2Hw7w4nUTgwZypFDgiC0D5A/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-07",
+      "title": "X센티먼트_2026-07_수집및분류",
+      "spreadsheet_id": "1yYzzrNDoay3JTOvfXl4FpwsXYZd4jm_a3clJI9a0UgQ",
+      "daily_gid": 598140711,
+      "days": 31,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1yYzzrNDoay3JTOvfXl4FpwsXYZd4jm_a3clJI9a0UgQ/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1yYzzrNDoay3JTOvfXl4FpwsXYZd4jm_a3clJI9a0UgQ/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-08",
+      "title": "X센티먼트_2026-08_수집및분류",
+      "spreadsheet_id": "1JYOTFMD8uShCJJ-09R11fDEG2krHbv4c7y_D9c-plww",
+      "daily_gid": 598140711,
+      "days": 31,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1JYOTFMD8uShCJJ-09R11fDEG2krHbv4c7y_D9c-plww/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1JYOTFMD8uShCJJ-09R11fDEG2krHbv4c7y_D9c-plww/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-09",
+      "title": "X센티먼트_2026-09_수집및분류",
+      "spreadsheet_id": "162KmB4MrlRJNxD19E6eJ4apGTr7E4Iw-wlaKqgftQlY",
+      "daily_gid": 598140711,
+      "days": 30,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/162KmB4MrlRJNxD19E6eJ4apGTr7E4Iw-wlaKqgftQlY/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/162KmB4MrlRJNxD19E6eJ4apGTr7E4Iw-wlaKqgftQlY/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-10",
+      "title": "X센티먼트_2026-10_수집및분류",
+      "spreadsheet_id": "1CtgMKjbSkQ1Ewuh3JMXHXKzUlfDDZ4tgSRL_p9gSUbA",
+      "daily_gid": 598140711,
+      "days": 31,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1CtgMKjbSkQ1Ewuh3JMXHXKzUlfDDZ4tgSRL_p9gSUbA/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1CtgMKjbSkQ1Ewuh3JMXHXKzUlfDDZ4tgSRL_p9gSUbA/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    },
+    {
+      "month": "2026-11",
+      "title": "X센티먼트_2026-11_수집및분류",
+      "spreadsheet_id": "1vaaquH8HMoWXjk7AK6BZABp9lpFWw4t9-4w9wKw2suI",
+      "daily_gid": 598140711,
+      "days": 30,
+      "weeks": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5"
+      ],
+      "url": "https://docs.google.com/spreadsheets/d/1vaaquH8HMoWXjk7AK6BZABp9lpFWw4t9-4w9wKw2suI/edit",
+      "csv": "https://docs.google.com/spreadsheets/d/1vaaquH8HMoWXjk7AK6BZABp9lpFWw4t9-4w9wKw2suI/gviz/tq?tqx=out:csv&sheet=일별_지수"
+    }
+  ]
+}

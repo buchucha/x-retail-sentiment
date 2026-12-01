@@ -216,6 +216,7 @@
       <div>
         <h4>1. 센티먼트 (하루 1줄)</h4>
         <p><span class="mono">data/sentiment.json</span> 의 <span class="mono">series</span> 배열에 날짜별 행을 추가하면 새로고침만으로 반영됩니다. 코드 수정은 필요 없습니다.</p>
+        <p class="muted small">월별 Google Sheets(<span class="mono">X센티먼트_YYYY-MM_수집및분류</span> 의 <span class="mono">일별_지수</span> 탭)도 페이지가 직접 읽어 옵니다. <span class="mono">data/sheets_registry.json</span> 에 등록된 시트의 공개 CSV를 불러와 <b>유효표본이 1건 이상인 날</b>만 위 파일 데이터에 덮어쓰고, 라벨링 전인 날(0건)이나 읽기 실패는 무시합니다 — 라벨을 채우면 새로고침만으로 차트가 늘어납니다.</p>
       </div>
       <div>
         <h4>2. 가격 (원하면 수동 갱신)</h4>
@@ -252,6 +253,6 @@
 </div>
 
 <script src="assets/lightweight-charts.standalone.production.js"></script>
-<script src="assets/app.js?v=8"></script>
+<script src="assets/app.js?v=9"></script>
 </body>
 </html>
